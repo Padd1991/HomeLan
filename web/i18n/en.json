@@ -93,12 +93,11 @@
   "evtxt.conflicto": "two devices answer at once",
   "evtxt.punto": "from {de} to {a}",
 
+  "panel.titulo": "{a} of {b} devices online",
   "cifras": "Key figures",
   "kpi.bajada": "Download now",
   "kpi.sin_lectura": "no recent reading",
   "kpi.toda_casa": "whole network",
-  "kpi.conectados": "Online now",
-  "kpi.de_conocidos": "of {n} known",
   "kpi.cable": "Wired",
   "kpi.virtuales": "plus {n} virtual",
   "kpi.wifi": "WiFi",

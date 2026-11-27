@@ -93,12 +93,11 @@
   "evtxt.conflicto": "dos equipos responden a la vez",
   "evtxt.punto": "de {de} a {a}",
 
+  "panel.titulo": "{a} de {b} equipos conectados",
   "cifras": "Cifras principales",
   "kpi.bajada": "Bajada ahora",
   "kpi.sin_lectura": "sin lectura reciente",
   "kpi.toda_casa": "toda la red",
-  "kpi.conectados": "Conectados ahora",
-  "kpi.de_conocidos": "de {n} conocidos",
   "kpi.cable": "Por cable",
   "kpi.virtuales": "{n} virtuales aparte",
   "kpi.wifi": "Por WiFi",

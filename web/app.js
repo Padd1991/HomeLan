@@ -33,7 +33,7 @@ const idiomaPreferido = (servidor) => {
   return (navigator.language || 'es').toLowerCase().startsWith('es') ? 'es' : 'en';
 };
 
-const st = { s: null, d: null, aj: null, q: '', tipo: 'todos', sel: null, dia: 0, quien: null, hist: null, editando: false, msg: '', traf: null, rango: 86400, punto: null, sobre: false, tabla: false, primera: false };
+const st = { s: null, d: null, aj: null, q: '', tipo: 'todos', sel: null, dia: 0, quien: null, hist: null, editando: false, msg: '', traf: null, rango: 86400, punto: null, sobre: false, tabla: false, primera: false, encendido: false };
 const porMac = (m) => st.d.equipos.find((e) => e.mac === m);
 const nodo = (id) => st.d.nodos.find((n) => n.id === id);
 const nombre = (e) => e.nombre || e.host || (e.mac === st.d.yo ? t('este_panel') : e.mac === st.d.router_mac ? t('router') : t(e.privada ? 'sin_id_privada' : 'sin_id'));
@@ -57,10 +57,11 @@ function etPunto(p) {
   if (!m) return p || '';
   return t(m[1] === '5' ? 'punto.wifi5' : 'punto.wifi24') + (m[2] ? ' ' + t('punto.red', { n: m[2] }) : '');
 }
+// Los colores salen de las variables de app.css (cambian con el tema claro u oscuro).
 function colorPunto(p) {
-  if (p.startsWith('wifi5')) return '#3987e5';
-  if (p.startsWith('wifi24')) return '#d95926';
-  return st.d.bocas[p] && porMac(st.d.bocas[p]) ? '#199e70' : '#8fa1a8';
+  if (p.startsWith('wifi5')) return 'var(--cat6)';
+  if (p.startsWith('wifi24')) return 'var(--wifi24)';
+  return st.d.bocas[p] && porMac(st.d.bocas[p]) ? 'var(--otro)' : 'var(--gris)';
 }
 const etBoca = (b) => (/^wifi/.test(b || '') ? etPunto(b) : b || '');
 const etTipo = (k) => t('tipo.' + k);
@@ -174,8 +175,8 @@ function grafico() {
   tramos.forEach((tr) => {
     const pts = tr.length > 1 ? tr.map((p) => [x(p[0]), y(p[1])]) : [[x(tr[0][0]) - W * T2.paso / durR / 2, y(tr[0][1])], [x(tr[0][0]) + W * T2.paso / durR / 2, y(tr[0][1])]];
     const l = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
-    svg.append(at(document.createElementNS(svgNS, 'path'), { d: l + 'L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + 'L' + pts[0][0].toFixed(1) + ' ' + H + 'Z', fill: '#3987e5', 'fill-opacity': '.1' }),
-      at(document.createElementNS(svgNS, 'path'), { d: l, fill: 'none', stroke: '#3987e5', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    svg.append(at(document.createElementNS(svgNS, 'path'), { d: l + 'L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + 'L' + pts[0][0].toFixed(1) + ' ' + H + 'Z', class: 'area' }),
+      at(document.createElementNS(svgNS, 'path'), { d: l, class: 'trazo', 'vector-effect': 'non-scaling-stroke' }));
   });
   const et = (s) => (st.rango > 86400 ? cuando(s) : hora(s));
   const guia = h('div', { class: 'guia', hidden: true }), tip = h('div', { class: 'tip', hidden: true });
@@ -217,20 +218,47 @@ function grafico() {
       h('div', { class: 'ejex m mono' }, marcas.map((s) => h('span', {}, et(s))))), det);
 }
 
+// El patch panel de casa: una boca por equipo, ordenadas por IP para que no cambien de sitio.
+// La boca lleva el ultimo numero de la IP; el LED, el estado; el borde, si va por WiFi o es virtual.
+function patchPanel(q, on, nuevos) {
+  const arranca = !st.encendido;
+  st.encendido = true;
+  const puerto = (e, i) => {
+    const l = led(e);
+    if (arranca) l.style.animationDelay = (120 + i * 45) + 'ms';
+    const octeto = (e.ip || '').includes('.') ? '.' + e.ip.split('.').pop() : '';
+    return h('button', { class: 'puerto' + (e.online ? '' : ' off') + (e.conocido ? '' : ' nuevo') + (e.medio === 'wifi' ? ' wifi' : e.medio === 'virtual' ? ' virt' : ''),
+      title: nombre(e) + ' · ' + e.ip, 'aria-label': nombre(e) + ', ' + e.ip + ', ' + estadoTxt(e), onclick: () => abrirEquipo(e.mac) },
+    l, h('span', { class: 'boca', 'aria-hidden': 'true' }, octeto), h('span', { class: 'rotulo', 'aria-hidden': 'true' }, nombre(e)));
+  };
+  const orden = q.slice().sort((a, b) => ipn(a.ip) - ipn(b.ip));
+  // Bocas libres hasta completar la ultima fila, como en un panel de verdad. Hay filas de 12, 6 o 4
+  // segun el ancho: las que sobran con 6 o 4 columnas llevan una clase y app.css las oculta.
+  const falta = (c) => (c - (orden.length % c)) % c;
+  const libres = Array.from({ length: falta(12) }, (_, i) =>
+    h('span', { class: 'puerto vacio' + (i >= falta(6) ? ' sobra6' : '') + (i >= falta(4) ? ' sobra4' : ''), 'aria-hidden': 'true' },
+      h('span', { class: 'led' }), h('span', { class: 'boca' }), h('span', { class: 'rotulo' }, ' ')));
+  const cuenta = (m) => on.filter((e) => e.medio === m).length;
+  const cifra = (tt, v, s) => h('div', {}, h('dt', {}, tt), h('dd', {}, String(v), h('small', {}, s)));
+  const ley = (c, tt) => h('span', {}, h('i', { class: c }), tt);
+  return h('section', { class: 'rack' + (arranca ? ' arranca' : ''), 'aria-labelledby': 'titular' },
+    h('div', { class: 'rack-cab' }, h('h2', { class: 'titular', id: 'titular' }, t('panel.titulo', { a: on.length, b: q.length })),
+      h('div', { class: 'ley' }, ley('', t('medio.cable')), ley('w', t('medio.wifi')), ley('v', t('medio.virtual')))),
+    h('div', { class: 'puertos' }, orden.map(puerto), libres),
+    h('dl', { class: 'cifras', 'aria-label': t('cifras') },
+      cifra(t('kpi.bajada'), st.d.bajada.bps === null ? '—' : mbps(st.d.bajada.bps) + ' Mbps', st.d.bajada.bps === null ? t('kpi.sin_lectura') : t('kpi.toda_casa')),
+      cifra(t('kpi.cable'), cuenta('cable'), t('kpi.virtuales', { n: cuenta('virtual') })),
+      cifra(t('kpi.wifi'), cuenta('wifi'), t('kpi.sin_definir', { n: on.filter((e) => !e.medio).length })),
+      cifra(t('kpi.identificar'), nuevos.length, nuevos.length ? t('kpi.abrelos') : t('kpi.todo')),
+      cifra(t('kpi.cambios'), st.d.cambios_hoy, t('kpi.cambios_txt'))));
+}
+
 function verResumen() {
   const q = st.d.equipos, on = q.filter((e) => e.online), nuevos = q.filter((e) => !e.conocido);
-  const k = (tt, v, s) => h('div', { class: 'card' }, h('div', { class: 's' }, tt), h('div', { class: 'kv' }, String(v)), h('div', { class: 'm' }, s));
-  const cuenta = (m) => on.filter((e) => e.medio === m).length;
   const tipos = st.d.tipos.map((tp) => [tp, q.filter((e) => e.tipo === tp && e.online), q.filter((e) => e.tipo === tp)]).filter((x) => x[2].length);
   return [
     nuevos.length > 3 ? h('div', { class: 'aviso azul' }, t('primeros_pasos', { n: nuevos.length }), ' ', h('a', { href: '#equipos' }, t('ir_equipos'))) : null,
-    h('section', { class: 'kpis', 'aria-label': t('cifras') },
-      k(t('kpi.bajada'), st.d.bajada.bps === null ? '—' : mbps(st.d.bajada.bps) + ' Mbps', st.d.bajada.bps === null ? t('kpi.sin_lectura') : t('kpi.toda_casa')),
-      k(t('kpi.conectados'), on.length, t('kpi.de_conocidos', { n: q.length })),
-      k(t('kpi.cable'), cuenta('cable'), t('kpi.virtuales', { n: cuenta('virtual') })),
-      k(t('kpi.wifi'), cuenta('wifi'), t('kpi.sin_definir', { n: on.filter((e) => !e.medio).length })),
-      k(t('kpi.identificar'), nuevos.length, nuevos.length ? t('kpi.abrelos') : t('kpi.todo')),
-      k(t('kpi.cambios'), st.d.cambios_hoy, t('kpi.cambios_txt'))),
+    patchPanel(q, on, nuevos),
     grafico(),
     h('div', { class: 'cols' },
       h('section', { class: 'card ancha' }, h('h2', {}, t('avisos')),
@@ -271,10 +299,7 @@ function verMapa() {
     const p = document.createElementNS(svgNS, 'path'), x1 = x.x + W, y1 = x.y + H / 2, y2 = y.y + H / 2, mx = x1 + (PX - W) / 2;
     const m = y.e ? y.e.medio : y.n.boca === 'wifi' ? 'wifi' : 'cable';
     p.setAttribute('d', 'M' + x1 + ' ' + y1 + 'H' + mx + 'V' + y2 + 'H' + y.x);
-    p.setAttribute('fill', 'none'); p.setAttribute('stroke-width', '2');
-    p.setAttribute('stroke', m === 'wifi' ? '#6da7ec' : m === 'virtual' ? '#8fa1a8' : '#5b7079');
-    if (m === 'wifi') p.setAttribute('stroke-dasharray', '6 5');
-    if (m === 'virtual') p.setAttribute('stroke-dasharray', '2 4');
+    if (m === 'wifi' || m === 'virtual') p.setAttribute('class', 'l-' + m);
     svg.append(p);
   }));
   const caja = (x) => {
@@ -311,7 +336,7 @@ function ficha(e) {
   if (st.editando) return formulario(e);
   const ro = e.r_ts ? [etPunto(e.r_punto), e.r_rssi != null ? e.r_rssi + ' dBm' : '', e.r_tx ? t('velocidad', { tx: Math.round(e.r_tx / 1000), rx: Math.round((e.r_rx || 0) / 1000) }) : '', e.r_modo, hace(e.r_ts)].filter(Boolean).join(' · ') : null;
   return h('aside', { class: 'card lado' }, h('h2', { style: { fontSize: '20px' } }, nombre(e)),
-    f(t('f.estado'), h('span', { class: 'est' }, led(e), estadoTxt(e))), f('IP', e.ip, 'mono'), f('MAC', e.mac + (e.privada ? ' ' + t('privada') : ''), 'mono'),
+    f(t('f.estado'), h('span', { class: 'est' }, led(e), estadoTxt(e))), f('IP', e.ip, 'mono'), f('MAC', e.mac + (e.privada ? ' ' + t('privada') : ''), 'mac'),
     f(t('f.fabricante'), e.fabricante), f(t('f.host'), e.host), f(t('f.tipo'), etTipo(e.tipo)), f(t('f.cuelga'), nombreDe(e.padre) || t('sin_definir')),
     f(t('f.conexion'), (e.medio === 'wifi' && /^wifi/.test(e.boca || '') ? etBoca(e.boca) : t('medio.' + (e.medio || 'nada')) + (e.boca ? ' · ' + etBoca(e.boca) : '')) + (e.auto && e.r_ts ? ' ' + t('segun_router') : '')),
     ro ? f(t('f.router'), ro) : null,
@@ -345,7 +370,7 @@ function filas() {
   return st.d.equipos.filter((e) => (st.tipo === 'todos' || (st.tipo === 'nuevos' ? !e.conocido : e.tipo === st.tipo)) && (!q || [nombre(e), e.host, e.ip, e.mac, e.fabricante].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => ipn(a.ip) - ipn(b.ip))
     .map((e) => h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
-      h('span', {}, nombre(e)), h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mono s' }, e.mac),
+      h('span', {}, nombre(e)), h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s' }, e.mac),
       h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e))));
 }
 
@@ -389,7 +414,7 @@ function verHistorial() {
   const hayPuntos = (H.puntos || []).length > 0;
   return [barra,
     h('section', { class: 'card' }, h('h2', {}, t('hist.titulo')),
-      h('div', { class: 'ley' }, hayPuntos ? [ley('#3987e5', t('punto.wifi5')), ley('#d95926', t('punto.wifi24')), ley('#8fa1a8', t('hist.cable_router')), ley('#199e70', t('hist.por_otro'))] : null, ley('#3a4b53', t(hayPuntos ? 'hist.sin_router' : 'hist.conectado'))),
+      h('div', { class: 'ley' }, hayPuntos ? [ley('var(--cat6)', t('punto.wifi5')), ley('var(--wifi24)', t('punto.wifi24')), ley('var(--gris)', t('hist.cable_router')), ley('var(--otro)', t('hist.por_otro'))] : null, ley('var(--linea2)', t(hayPuntos ? 'hist.sin_router' : 'hist.conectado'))),
       macs.length ? h('div', { class: 'tabla' }, macs.map((e) => h('div', { class: 'gr' },
         h('button', { class: 'who', 'aria-pressed': String(e.mac === st.quien), title: nombre(e) + ' · ' + e.mac, onclick: () => { st.quien = st.quien === e.mac ? null : e.mac; repintar(); } }, nombre(e)),
         h('div', { class: 'trk' }, H.sesiones.filter((s) => s.mac === e.mac).map((s) => h('div', { class: 'bar base', title: nombre(e) + ' · ' + s.ip + ' · ' + cuando(s.inicio) + ' – ' + (s.abierta ? t('ahora') : cuando(s.fin)), style: { left: pct(s.inicio) + '%', width: Math.max(0, pct(s.fin) - pct(s.inicio)) + '%' } })),
@@ -399,7 +424,7 @@ function verHistorial() {
     h('section', { class: 'card' }, h('h2', {}, t('registro') + (st.quien && porMac(st.quien) ? ': ' + nombre(porMac(st.quien)) : '')),
       st.quien ? h('button', { class: 'pill', onclick: () => { st.quien = null; repintar(); } }, t('ver_todos')) : null,
       ev.length ? h('div', { class: 'tabla' }, h('div', { class: 'lg cab' }, ['hora', 'f.equipo', 'IP', 'MAC', 'que_paso'].map((x) => h('span', {}, t(x)))),
-        ev.map((v) => { const txt = textoEvento(v); return h('div', { class: 'lg' }, h('span', { class: 'mono s' }, hora(v.ts)), h('span', {}, porMac(v.mac) ? nombre(porMac(v.mac)) : '—'), h('span', { class: 'mono' }, v.ip), h('span', { class: 'mono s' }, v.mac), h('span', {}, t('ev.' + v.clase) + (txt ? ' · ' + txt : ''))); }))
+        ev.map((v) => { const txt = textoEvento(v); return h('div', { class: 'lg' }, h('span', { class: 'mono s' }, hora(v.ts)), h('span', {}, porMac(v.mac) ? nombre(porMac(v.mac)) : '—'), h('span', { class: 'mono' }, v.ip), h('span', { class: 'mac s' }, v.mac), h('span', {}, t('ev.' + v.clase) + (txt ? ' · ' + txt : ''))); }))
         : h('p', { class: 's' }, t('sin_cambios')))];
 }
 
