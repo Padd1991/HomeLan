@@ -122,7 +122,9 @@ def objetivos(iface, gw, pedido=""):
             raise RuntimeError(f"PANEL_RED no valido: {ex}") from None
         if not redes or sum(r.num_addresses for r in redes) > MAX_DIRECCIONES:
             raise RuntimeError(f"PANEL_RED: entre 1 y {MAX_DIRECCIONES} direcciones en total")
-        return [str(r) for r in redes], ", ".join(str(r) for r in redes), False
+        # El router siempre: sin el no se reconoce (router_mac) ni se coloca nada solo en el mapa.
+        extra = [gw] if gw and not any(ipaddress.IPv4Address(gw) in r for r in redes) else []
+        return [str(r) for r in redes] + extra, ", ".join([str(r) for r in redes] + extra), False
     if iface is None:
         return ["--localnet"], "", False
     if iface.network.prefixlen >= MAX_PREFIJO:
@@ -323,8 +325,16 @@ def ptr_de(d):
 
 
 def dns_inverso_activo():
-    """El DNS inverso pregunta al servidor DNS del equipo (casi siempre el router), que puede reenviarlo fuera."""
-    return os.environ.get("PANEL_DNS", "1").strip().lower() not in ("0", "no", "off", "false")
+    """El DNS inverso pregunta al servidor DNS del equipo (casi siempre el router), que puede reenviarlo fuera.
+
+    Es una opcion de privacidad: un valor que no se entiende (una errata) la deja apagada, no encendida.
+    """
+    v = os.environ.get("PANEL_DNS", "1").strip().lower()
+    if v in ("1", "si", "sí", "yes", "on", "true"):
+        return True
+    if v not in ("0", "no", "off", "false"):
+        log.warning("PANEL_DNS=%r no se entiende (usa 1 o 0): el DNS inverso queda desactivado", v)
+    return False
 
 
 def buscar_nombres():
@@ -356,7 +366,14 @@ def buscar_nombres():
 SERVICIO_WAN = "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1"
 BUSQUEDAS = (SERVICIO_WAN, "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
              "urn:schemas-upnp-org:device:InternetGatewayDevice:2")
-SIN_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
+    """Solo se habla con el router: una redireccion podria llevar la peticion a cualquier otro sitio."""
+
+    def redirect_request(self, *a, **k):
+        return None  # urllib responde entonces con el error HTTP de la redireccion
+
+
+SIN_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SinRedirecciones())
 
 
 def control_wan(xml, base):

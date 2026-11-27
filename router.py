@@ -35,6 +35,48 @@ class SesionCaducada(Exception):
     pass
 
 
+class RouterCambiado(Exception):
+    """La puerta de enlace tiene otra MAC que cuando se guardo la contraseña: puede ser un router falso."""
+
+
+ARP = "/proc/net/arp"
+
+
+def mac_de(c, ip):
+    """MAC que tiene ahora esa IP: la tabla ARP del sistema (lo mas reciente) o, si no esta, el ultimo escaneo."""
+    ip = (ip or "").split(":")[0]
+    try:
+        with open(ARP) as f:
+            for linea in f.readlines()[1:]:
+                p = linea.split()
+                if len(p) >= 4 and p[0] == ip and p[2] != "0x0" and N.MAC_RE.match(p[3].lower()) and p[3] != "00:00:00:00:00:00":
+                    return p[3].lower()
+    except OSError:
+        pass
+    r = c.execute("SELECT mac FROM equipos WHERE ip=? AND online=1 ORDER BY visto_n DESC LIMIT 1", (ip,)).fetchone()
+    return r["mac"] if r else None
+
+
+def router_seguro(cred, ip):
+    """Antes de enviar nada: ¿es el mismo router de cuando se guardo la contraseña?
+
+    Quien se haga pasar por la puerta de enlace (un DHCP falso en la red) recibiria sha256(clave + un numero
+    elegido por el), y con eso puede probar contraseñas sin limite. Devuelve las credenciales, con la MAC fijada
+    si aun no la tenian, o None si todavia no se sabe la MAC del router.
+    """
+    with closing(N.abrir()) as c:
+        mac = mac_de(c, ip)
+    if not mac:
+        return None
+    if not cred.get("mac"):  # guardadas con una version anterior: se fija la MAC de ahora
+        cred = {**cred, "mac": mac}
+        guardar_credenciales(cred)
+        N.log.info("router: contraseña ligada a la MAC %s", mac)
+    elif cred["mac"] != mac:
+        raise RouterCambiado(mac)
+    return cred
+
+
 # ---------------------------------------------------------------- credenciales
 
 def ruta_credenciales():
@@ -81,7 +123,7 @@ def guardar_credenciales(d):
     tmp = ruta + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"tipo": d["tipo"], "usuario": d["usuario"], "clave": d["clave"]}, f)
+        json.dump({k: d[k] for k in ("tipo", "usuario", "clave", "mac") if d.get(k)}, f)
     os.replace(tmp, ruta)
 
 
@@ -288,8 +330,10 @@ def probar_y_guardar(cred):
     """Para la web: prueba antes de guardar, asi una clave mala nunca se queda guardada ni se reintenta."""
     with closing(N.abrir()) as c:
         ip = N.meta(c, "router_ip")
-    if not ip:
+        mac = mac_de(c, ip) if ip else None
+    if not ip or not mac:
         return "sin_router"
+    cred = {**cred, "mac": mac}  # la contraseña queda ligada a este router (ver router_seguro)
     try:
         datos = leer_router(cred, ip)
     except ErrorClave:
@@ -327,7 +371,8 @@ def vigilar():
         try:
             with closing(N.abrir()) as c:
                 ip = N.meta(c, "router_ip")
-            if not ip:  # el escaner aun no ha encontrado el router: se espera sin alargar los reintentos
+            cred = router_seguro(cred, ip) if ip else None
+            if not cred:  # el escaner aun no ha encontrado el router: se espera sin alargar los reintentos
                 _dormir(20)
                 continue
             datos = leer_router(cred, ip)
@@ -335,6 +380,11 @@ def vigilar():
                 aplicar_router(c, datos, int(time.time()))
             ESTADO.update(estado="ok", ts=time.time(), msg=str(len(datos)))
             espera = PERIODO
+        except RouterCambiado as ex:
+            ESTADO.update(estado="router_cambiado", msg=str(ex))
+            N.log.warning("router: la puerta de enlace %s tiene otra MAC (%s); no se le envia la contraseña", ip, ex)
+            _dormir(60)
+            continue
         except ErrorClave as ex:
             _rechazada["huella"] = huella(cred)
             ESTADO.update(estado="clave", msg=str(ex)[:120])

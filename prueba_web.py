@@ -1,9 +1,11 @@
 """Pruebas de la web: primera vez, contraseña, sesiones, protecciones, ajustes y textos en los dos idiomas."""
 import atexit
+import http.client
 import json
 import logging
 import os
 import shutil
+import socket
 import re
 import sys
 import tempfile
@@ -12,7 +14,6 @@ import time
 import urllib.error
 import urllib.request
 from contextlib import closing
-from http.server import ThreadingHTTPServer
 
 os.environ["PANEL_DATOS"] = tempfile.mkdtemp(prefix="prueba-panel-")
 atexit.register(shutil.rmtree, os.environ["PANEL_DATOS"], True)
@@ -30,7 +31,7 @@ with closing(N.abrir()) as c, c:
         c.execute("INSERT INTO equipos(mac,ip,padre,visto_1,visto_n,online,auto) VALUES(?,?,?,0,0,1,1)", (mac, ip, padre))
     N.meta(c, "router_mac", ROUTER)
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Web)
+srv = web.Servidor(("127.0.0.1", 0), web.Web)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_port}"
 HOST = f"127.0.0.1:{srv.server_port}"
@@ -61,6 +62,9 @@ def cookie_de(set_cookie):
 
 # Pagina y textos accesibles sin sesion; datos no
 assert pedir("/")[0] == 200 and pedir("/i18n/en.json")[0] == 200
+with NO_PROXY.open(BASE + "/", timeout=10) as r:
+    csp = r.headers["Content-Security-Policy"]
+assert all(x in csp for x in ("object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'")), csp
 s, d, _ = pedir("/api/sesion")
 assert s == 200 and d["configurado"] is False and d["autenticado"] is False
 assert pedir("/api/estado")[0] == 401
@@ -75,6 +79,34 @@ except urllib.error.HTTPError as e:
     pagina = e.read().decode()
     assert e.code == 403 and "text/html" in e.headers["Content-Type"] and "PANEL_HOSTS" in pagina
     assert "panel&lt;b&gt;.lan" in pagina and "panel<b>" not in pagina
+
+
+def pagina_403(cabeceras):
+    try:
+        NO_PROXY.open(urllib.request.Request(BASE + "/", headers=cabeceras), timeout=10)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+    raise AssertionError("deberia ser 403")
+
+
+# Un dominio publico (tunel, engaño con DNS) no se sugiere para PANEL_HOSTS; un nombre de la red de casa si
+s, pagina = pagina_403({"Host": "panel.ejemplo.com"})
+assert s == 403 and "PANEL_HOSTS=" not in pagina and "túnel" in pagina
+assert "PANEL_HOSTS=panel-red.home" in pagina_403({"Host": "panel-red.home"})[1]
+assert "PANEL_HOSTS=" not in pagina_403({"Host": "panel.tail1234.ts.net"})[1]  # .ts.net solo desde una IP de Tailscale
+assert web.nombre_local("panel.tail1234.ts.net", tailscale=True) and web.nombre_local("nas") and not web.nombre_local("")
+
+# Detras de un proxy o tunel la conexion llega desde 127.0.0.1 aunque venga de internet: se rechaza, aun con nombre propio
+assert pedir("/api/sesion")[0] == 200  # sin cabeceras de proxy, entra
+for cabecera in web.CABECERAS_PROXY:
+    pet =urllib.request.Request(BASE + "/api/sesion", headers={cabecera: "203.0.113.50"})
+    try:
+        NO_PROXY.open(pet, timeout=10)
+        raise AssertionError(cabecera)
+    except urllib.error.HTTPError as e:
+        assert e.code == 403 and json.loads(e.read()) == {"error": "no_permitido"}, cabecera
+s, pagina = pagina_403({"X-Forwarded-For": "203.0.113.50"})
+assert s == 403 and "proxy" in pagina and "PANEL_HOSTS" not in pagina
 
 # Primera vez: hace falta el codigo que sale en el registro; contraseña corta no; luego bien, con sesion
 codigo = web.preparar_codigo()
@@ -179,6 +211,41 @@ web._fallos.clear()
 for _ in range(5):
     assert pedir("/api/entrar", {"clave": "mala"})[0] == 401
 assert pedir("/api/entrar", {"clave": "nueva clave larga"})[0] == 429
+
+# Tope para todos: cambiar de IP no sirve para seguir probando contraseñas
+web._fallos.clear()
+web._fallos_global.clear()
+for i in range(web.MAX_FALLOS_GLOBAL - 1):
+    web.anotar_fallo(f"10.0.0.{i + 1}")
+assert not web.bloqueado("192.168.0.99")
+web.anotar_fallo("10.0.1.1")
+assert web.bloqueado("192.168.0.99") and pedir("/api/entrar", {"clave": "nueva clave larga"})[:2] == (429, {"error": "espera"})
+web._fallos_global.clear()
+assert pedir("/api/entrar", {"clave": "nueva clave larga"})[0] == 200
+
+# Tope de conexiones a la vez: con el cupo lleno de conexiones quietas, la siguiente se cierra; al irse, se atiende
+mini = web.Servidor(("127.0.0.1", 0), web.Web, maximo=2)
+threading.Thread(target=mini.serve_forever, daemon=True).start()
+URL_MINI = f"http://127.0.0.1:{mini.server_port}/api/sesion"
+quietas = [socket.create_connection(("127.0.0.1", mini.server_port)) for _ in range(2)]
+time.sleep(0.3)
+try:
+    NO_PROXY.open(URL_MINI, timeout=5)
+    raise AssertionError("deberia cerrarse")
+except (urllib.error.URLError, http.client.RemoteDisconnected, ConnectionError):
+    pass
+for q in quietas:
+    q.close()
+for _ in range(30):
+    try:
+        with NO_PROXY.open(URL_MINI, timeout=5) as r:
+            assert r.status == 200
+        break
+    except (urllib.error.URLError, http.client.RemoteDisconnected, ConnectionError):
+        time.sleep(0.1)
+else:
+    raise AssertionError("el cupo no se libera")
+mini.shutdown()
 
 # Textos: mismas claves en los dos idiomas, y todas las que usa la pagina existen
 base = os.path.dirname(os.path.abspath(__file__))

@@ -501,7 +501,8 @@ function repintar() {
   const s = st.d.ahora - st.d.ultimo, viejo = !st.d.ultimo || s > 240;
   pintarEscaneo();
   const ro = st.d.router;
-  const rav = ro.estado === 'clave' ? t('aviso.router_clave') : ro.estado === 'error' ? t('aviso.router_error', { msg: ro.msg }) : '';
+  const rav = ro.estado === 'clave' ? t('aviso.router_clave') : ro.estado === 'error' ? t('aviso.router_error', { msg: ro.msg })
+    : ro.estado === 'router_cambiado' ? t('aviso.router_cambiado') : '';
   const av = st.d.error || (viejo && st.d.ultimo ? t('aviso.sin_escaneos') : '') || rav;
   $('vista').replaceChildren(...[av ? h('div', { class: 'aviso' }, t('aviso.atrasados', { motivo: av }), ' ', rav ? h('a', { href: '#ajustes' }, t('nav.ajustes')) : null) : null, ...VISTAS[vista()]()].filter(Boolean));
 }

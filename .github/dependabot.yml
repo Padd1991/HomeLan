@@ -1,0 +1,11 @@
+# Mantiene al dia los hashes fijados de la imagen de Docker y de las Actions: abre un PR cuando hay version nueva.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -96,7 +96,7 @@ Después, `sudo systemctl restart panel-red`.
 | Variable | Para qué |
 |---|---|
 | `PANEL_PUERTO` | Puerto de la web (80; 8080 con Docker). |
-| `PANEL_HOSTS` | Nombres extra con los que se abre la web, separados por comas. Hace falta si el router le da un nombre propio (`panel-red.lan`, `panel-red.home`...) y la web dice que «no se abre con el nombre» que usas. |
+| `PANEL_HOSTS` | Nombres extra con los que se abre la web, separados por comas. Hace falta si el router le da un nombre propio (`panel-red.lan`, `panel-red.home`...) y la web dice que «no se abre con el nombre» que usas. Solo para nombres de tu red, no para dominios públicos. |
 | `PANEL_RED` | Rangos que se escanean, separados por comas (`192.168.0.0/23`), hasta 2048 direcciones en total. Por defecto, toda la red; si es mayor que /22, solo el /22 de este equipo y el router, porque no daría tiempo a escanearla entera cada minuto. |
 | `PANEL_DNS` | `0` para no buscar nombres por DNS inverso (solo por mDNS, que no sale de casa). |
 | `PANEL_IFACE` | Interfaz de red que se escanea, si no es la de la ruta por defecto. |
@@ -104,7 +104,9 @@ Después, `sudo systemctl restart panel-red`.
 
 ## Seguridad y datos
 
-- La web solo responde desde la red local (o Tailscale), con contraseña, y no se debe abrir a internet.
+- La web solo responde desde la red local (o Tailscale), con contraseña, y no se debe abrir a internet. Por eso rechaza lo que llegue a través de un proxy o un túnel (nginx, Cloudflare Tunnel, Tailscale Funnel...): detrás de uno no puede saber si quien entra está en casa.
+- Tras 5 fallos seguidos, la entrada espera; y con 30 fallos en 15 minutos, vengan de donde vengan, nadie puede entrar hasta que pasen. Las sesiones abiertas siguen funcionando.
+- La contraseña del router queda ligada a su MAC: si la puerta de enlace pasa a ser otro equipo (un router nuevo o uno falso), no se le envía y Ajustes avisa. Si has cambiado tú el router, vuelve a escribirla allí.
 - Los datos (historial, ajustes y contraseña del router) se guardan en `/var/lib/panel-red`, o en el volumen `datos` con Docker. La contraseña del panel se guarda cifrada (scrypt).
 - El historial se guarda 400 días. Los dispositivos sin identificar que llevan 30 días sin aparecer se olvidan (sobre todo móviles con MAC privada que cambia); sus avisos se conservan.
 
@@ -212,7 +214,7 @@ Then `sudo systemctl restart panel-red`.
 | Variable | What for |
 |---|---|
 | `PANEL_PUERTO` | Web port (80; 8080 with Docker). |
-| `PANEL_HOSTS` | Extra names the web page opens with, comma separated. Needed if the router gives it its own name (`panel-red.lan`, `panel-red.home`...) and the page says it "does not open as" that name. |
+| `PANEL_HOSTS` | Extra names the web page opens with, comma separated. Needed if the router gives it its own name (`panel-red.lan`, `panel-red.home`...) and the page says it "does not open as" that name. Only for names on your network, not public domains. |
 | `PANEL_RED` | Ranges to scan, comma separated (`192.168.0.0/23`), up to 2048 addresses in total. By default, the whole network; if it is larger than /22, only this machine's /22 and the router, because there would be no time to scan all of it every minute. |
 | `PANEL_DNS` | `0` to skip reverse DNS name lookups (mDNS only, which stays at home). |
 | `PANEL_IFACE` | Network interface to scan, if not the one with the default route. |
@@ -220,7 +222,9 @@ Then `sudo systemctl restart panel-red`.
 
 ## Security and data
 
-- The web page only answers from the local network (or Tailscale), needs a password, and should not be exposed to the internet.
+- The web page only answers from the local network (or Tailscale), needs a password, and should not be exposed to the internet. That is why it rejects anything that comes through a proxy or a tunnel (nginx, Cloudflare Tunnel, Tailscale Funnel...): behind one it cannot tell whether the visitor is at home.
+- After 5 failures in a row, logging in has to wait; and after 30 failures in 15 minutes, from anywhere, nobody can log in until they expire. Open sessions keep working.
+- The router password is tied to the router's MAC: if the gateway becomes another device (a new router or a fake one), the password is not sent and Settings warns you. If you replaced the router yourself, type it there again.
 - Data (history, settings and router password) lives in `/var/lib/panel-red`, or in the `datos` volume with Docker. The panel password is stored as an scrypt hash.
 - History is kept for 400 days. Unidentified devices not seen for 30 days are forgotten (mostly phones with a changing private MAC); their alerts are kept.
 

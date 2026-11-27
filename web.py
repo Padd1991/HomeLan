@@ -1,4 +1,5 @@
 """Servidor web del panel: pagina, API, contraseña de acceso y ajustes."""
+import collections
 import hashlib
 import hmac
 import html
@@ -28,6 +29,12 @@ COOKIE = "panel_sesion"
 MIN_CLAVE = 8
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 _fallos, _fallos_lock = {}, threading.Lock()
+# Fallos de todos juntos: con 30 en 15 minutos nadie mas lo intenta hasta que pasen (unos 2900 intentos al dia como
+# mucho, frente a decenas por segundo). A cambio, quien falle a proposito puede bloquear la entrada un rato;
+# las sesiones ya abiertas siguen funcionando.
+MAX_FALLOS_GLOBAL, VENTANA_GLOBAL = 30, 900
+_fallos_global = collections.deque()
+MAX_CONEXIONES = 64  # a la vez; un navegador usa unas 6
 # Cada scrypt usa 16 MB: sin limite, unas pocas peticiones a la vez agotarian la memoria del servicio (200 MB).
 _scrypt = threading.BoundedSemaphore(2)
 
@@ -51,13 +58,22 @@ def clave_correcta(clave, guardado):
 
 def bloqueado(ip):
     with _fallos_lock:
+        ahora = time.time()
+        while _fallos_global and _fallos_global[0] <= ahora - VENTANA_GLOBAL:
+            _fallos_global.popleft()
+        if len(_fallos_global) >= MAX_FALLOS_GLOBAL:
+            return True
         n, hasta = _fallos.get(ip, (0, 0))
-        return hasta > time.time()
+        return hasta > ahora
 
 
 def anotar_fallo(ip):
-    """Tras 5 fallos seguidos se espera 1 minuto, y el doble con cada fallo mas (hasta 15 min)."""
+    """Tras 5 fallos seguidos se espera 1 minuto, y el doble con cada fallo mas (hasta 15 min).
+
+    Ademas, un tope para todos: en la red de casa cualquiera puede cambiarse de IP, y solo hay una contraseña.
+    """
     with _fallos_lock:
+        _fallos_global.append(time.time())
         if len(_fallos) > 1000:  # que no crezca sin fin: se olvidan las IP ya sin bloqueo
             ahora = time.time()
             for k in [k for k, (_, hasta) in _fallos.items() if hasta <= ahora]:
@@ -111,14 +127,38 @@ def nombres_propios():
 HOSTS = nombres_propios()
 
 
-def pagina_prohibida(host, red_ok):
-    """Pagina 403 en los dos idiomas: por que no se abre y como arreglarlo."""
-    if red_ok:  # nombre no reconocido: lo normal es que el router le de un nombre propio (panel-red.lan, .home...)
-        h = html.escape(host[:100] or "?")
+# Cabeceras que pone un proxy o un tunel (nginx, Caddy, Cloudflare Tunnel, Tailscale Funnel...). Detras de uno,
+# la conexion llega desde 127.0.0.1 o una IP privada aunque venga de internet: la regla de "solo red local" no valdria.
+CABECERAS_PROXY = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP")
+# Nombres que da una red de casa. Solo para estos se sugiere PANEL_HOSTS: un dominio publico es un tunel o un engaño.
+SUFIJOS_LOCALES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+
+
+def nombre_local(host, tailscale=False):
+    """¿Parece un nombre de la red de casa? (sin punto, .lan, .home...; .ts.net solo si se llega por Tailscale)"""
+    host = host.rstrip(".")
+    return bool(host) and ("." not in host or host.endswith(SUFIJOS_LOCALES) or (tailscale and host.endswith(".ts.net")))
+
+
+def pagina_prohibida(host, motivo, tailscale=False):
+    """Pagina 403 en los dos idiomas: por que no se abre y, si tiene arreglo seguro, como arreglarlo.
+
+    motivo: 'nombre' (Host no reconocido), 'red' (fuera de la red de casa) o 'proxy' (llega por un proxy o tunel).
+    """
+    h = html.escape(host[:100] or "?")
+    fuera_es = "Está pensado para usarse solo dentro de casa: no lo publiques en internet con un túnel o un proxy."
+    fuera_en = "It is meant to be used only at home: do not publish it on the internet through a tunnel or a proxy."
+    if motivo == "proxy":
+        es = f"Este panel no se abre a través de un proxy o un túnel. Ábrelo directamente, por su IP. {fuera_es}"
+        en = f"This panel does not open through a proxy or a tunnel. Open it directly, by its IP address. {fuera_en}"
+    elif motivo == "nombre" and nombre_local(host, tailscale):  # el router le ha dado un nombre propio (panel-red.lan...)
         es = (f"Este panel no se abre con el nombre <b>{h}</b>. Ábrelo por su IP, o añade ese nombre a la variable "
               f"<code>PANEL_HOSTS</code> (por ejemplo <code>PANEL_HOSTS={h}</code>) y reinicia el panel. Está en el README.")
         en = (f"This panel does not open as <b>{h}</b>. Open it by its IP address, or add that name to the "
               f"<code>PANEL_HOSTS</code> variable (for example <code>PANEL_HOSTS={h}</code>) and restart the panel. See the README.")
+    elif motivo == "nombre":
+        es = f"Este panel no se abre con el nombre <b>{h}</b>. Ábrelo por su IP o por un nombre de tu red local. {fuera_es}"
+        en = f"This panel does not open as <b>{h}</b>. Open it by its IP address or by a name on your local network. {fuera_en}"
     else:
         es = "Este panel solo se abre desde la red de casa (o Tailscale)."
         en = "This panel only opens from the home network (or Tailscale)."
@@ -273,7 +313,8 @@ class Web(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
+                         " object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
         for k, v in cabeceras:
             self.send_header(k, v)
         self.end_headers()
@@ -293,11 +334,13 @@ class Web(BaseHTTPRequestHandler):
             host_ok = host in HOSTS
         cli = ipaddress.ip_address(self.ip())
         red_ok = cli.is_private or cli.is_loopback or cli in TAILSCALE
-        if host_ok and red_ok:
+        proxy = any(self.headers.get(k) is not None for k in CABECERAS_PROXY)  # falla cerrado: con proxy no se sabe quien es
+        if host_ok and red_ok and not proxy:
             return True
         if self.command == "GET" and not urlparse(self.path).path.startswith("/api/"):
             # Quien abre la pagina en el navegador ve que pasa, no un JSON pelado.
-            self.responder(403, pagina_prohibida(host, red_ok), "text/html")
+            motivo = "proxy" if proxy else "red" if not red_ok else "nombre"
+            self.responder(403, pagina_prohibida(host, motivo, cli in TAILSCALE), "text/html")
         else:
             self.responder(403, {"error": "no_permitido"})
         return False
@@ -457,6 +500,30 @@ class Web(BaseHTTPRequestHandler):
         self.responder(200, {"error": ""})
 
 
+class Servidor(ThreadingHTTPServer):
+    """Un hilo por conexion, pero con tope: si no, miles de conexiones lentas dejarian el panel sin memoria."""
+
+    def __init__(self, direccion, manejador, maximo=MAX_CONEXIONES):
+        super().__init__(direccion, manejador)
+        self._cupo = threading.BoundedSemaphore(maximo)
+
+    def process_request(self, request, client_address):
+        if not self._cupo.acquire(blocking=False):
+            self.shutdown_request(request)  # lleno: se cierra enseguida, sin hilo
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._cupo.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._cupo.release()
+
+
 def servir(puerto):
     preparar_codigo()
-    ThreadingHTTPServer(("0.0.0.0", puerto), Web).serve_forever()
+    Servidor(("0.0.0.0", puerto), Web).serve_forever()

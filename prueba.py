@@ -189,7 +189,7 @@ casos = {("desconecta", "Desconexión tras 1 h 38 min"): {"dur": 5880}, ("descon
          ("desconecta", "Desconexión tras menos de 1 min"): {"dur": 30}, ("desconecta", "Desconexión"): {},
          ("ip", "Cambia de 192.168.0.120 a 192.168.0.11"): {"de": "192.168.0.120", "a": "192.168.0.11"},
          ("punto", "Pasa de LAN4 a WiFi 5 GHz"): {"de": "LAN4", "a": "wifi5"},
-         ("mac", "En 192.168.0.22 antes la tenía 00:00:5e:00:53:07"): {"ip": "192.168.0.22", "otra": "00:00:5e:00:53:07"},
+         ("mac", "En 192.168.1.22 antes la tenía 00:00:5e:00:53:07"): {"ip": "192.168.1.22", "otra": "00:00:5e:00:53:07"},
          ("conflicto", "En 192.168.0.4 responden dos equipos a la vez"): {"ip": "192.168.0.4"},
          ("conecta", "Conexión"): {}, ("raro", "algo"): None, ("ip", "texto inesperado"): None}
 for (clase, texto), esperado in casos.items():
@@ -256,6 +256,7 @@ assert red.objetivos(None, "192.168.1.1") == (["--localnet"], "", False)
 assert red.objetivos(IF("10.0.5.20/16"), "10.0.0.1") == (["10.0.4.0/22", "10.0.0.1"], "10.0.4.0/22, 10.0.0.1", True)
 assert red.objetivos(IF("10.0.1.20/16"), "10.0.0.1") == (["10.0.0.0/22"], "10.0.0.0/22", True)  # el router ya esta dentro
 assert red.objetivos(IF("10.0.5.20/16"), "10.0.0.1", "10.0.0.0/23, 10.0.8.0/24")[:2] == (["10.0.0.0/23", "10.0.8.0/24"], "10.0.0.0/23, 10.0.8.0/24")
+assert red.objetivos(None, "10.0.0.1", "10.0.8.0/24")[0] == ["10.0.8.0/24", "10.0.0.1"]  # sin el router, se añade
 for malo in ("10.0.0.0/16", "basura", " , "):
     try:
         red.objetivos(IF("10.0.5.20/16"), "10.0.0.1", malo)
@@ -266,8 +267,41 @@ for malo in ("10.0.0.0/16", "basura", " , "):
 # DNS inverso: activo salvo PANEL_DNS=0
 os.environ["PANEL_DNS"] = "0"
 assert not red.dns_inverso_activo()
+os.environ["PANEL_DNS"] = " Si "
+assert red.dns_inverso_activo()
+os.environ["PANEL_DNS"] = "desactivado"  # una errata deja apagada la opcion de privacidad, no encendida
+N.log.disabled = True
+assert not red.dns_inverso_activo()
+N.log.disabled = False
 del os.environ["PANEL_DNS"]
 assert red.dns_inverso_activo()
+
+# UPnP: una redireccion del router no se sigue (llevaria la peticion a otro sitio)
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+import threading  # noqa: E402
+import urllib.error  # noqa: E402
+
+
+class Redirige(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/fuera":
+            raise AssertionError("se ha seguido la redireccion")
+        self.send_response(302)
+        self.send_header("Location", "/fuera")
+        self.end_headers()
+
+
+rs = HTTPServer(("127.0.0.1", 0), Redirige)
+threading.Thread(target=rs.serve_forever, daemon=True).start()
+try:
+    red.SIN_PROXY.open(f"http://127.0.0.1:{rs.server_port}/desc.xml", timeout=5)
+    raise AssertionError("deberia fallar")
+except urllib.error.HTTPError as ex:
+    assert ex.code == 302
+rs.shutdown()
 
 # Reloj hacia atras (Raspberry sin pila al ponerse en hora): una sesion nunca acaba antes de empezar
 rl = memoria()
