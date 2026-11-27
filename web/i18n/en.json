@@ -135,6 +135,8 @@
 
   "mapa.titulo": "Network map",
   "mapa.ayuda": "To place a device, open it and choose what it hangs from. Switches without an IP are added in",
+  "mapa.ocultos": "Offline now, left off the map: {n}. You can see them in",
+  "mapa.paso": "Offline, with devices behind it",
   "mapa.sueltos": "Not placed on the map",
 
   "buscar": "Search by name, IP or MAC",

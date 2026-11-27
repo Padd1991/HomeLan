@@ -135,6 +135,8 @@
 
   "mapa.titulo": "Mapa de la red",
   "mapa.ayuda": "Para colocar un equipo, ábrelo y elige de qué cuelga. Los switches sin IP se añaden en",
+  "mapa.ocultos": "Desconectados ahora, fuera del mapa: {n}. Los ves en",
+  "mapa.paso": "Desconectado, con equipos detrás",
   "mapa.sueltos": "Sin colocar en el mapa",
 
   "buscar": "Buscar por nombre, IP o MAC",

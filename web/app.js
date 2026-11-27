@@ -270,10 +270,22 @@ function verResumen() {
 
 // ---------------------------------------------------------------- mapa
 // Arbol de izquierda a derecha: cada hoja ocupa una fila y el padre se centra entre sus hijos.
+// Solo lo conectado ahora. Un equipo desconectado se queda (atenuado) si algo conectado cuelga de el,
+// para no romper el arbol. Los nodos sin IP (switches...) son cableado fijo: se ven siempre.
+function enElMapa() {
+  const padreDe = (id) => (porMac(id) || nodo(id) || {}).padre;
+  const ver = new Set();
+  st.d.equipos.filter((e) => e.online).forEach((e) => {
+    for (let id = e.mac; id && id !== 'internet' && !ver.has(id); id = padreDe(id)) ver.add(id);  // ver.has corta los bucles
+  });
+  return st.d.equipos.filter((e) => ver.has(e.mac));
+}
+
 function verMapa() {
   const nodos = new Map([['internet', { id: 'internet', padre: '', n: { nombre: t('internet'), boca: '' }, hijos: [] }]]);
   st.d.nodos.forEach((n) => nodos.set(n.id, { id: n.id, padre: n.padre, n, hijos: [] }));
-  st.d.equipos.forEach((e) => nodos.set(e.mac, { id: e.mac, padre: e.padre, e, hijos: [] }));
+  const visibles = enElMapa(), ocultos = st.d.equipos.length - visibles.length;
+  visibles.forEach((e) => nodos.set(e.mac, { id: e.mac, padre: e.padre, e, hijos: [] }));
   const sueltos = [];
   nodos.forEach((x) => {
     if (x.id === 'internet') return;
@@ -313,8 +325,10 @@ function verMapa() {
   return [
     h('section', { class: 'card' }, h('h2', {}, t('mapa.titulo')),
       h('div', { class: 'ley' }, ley('', t('medio.cable')), ley('w', t('medio.wifi')), ley('v', t('medio.virtual')),
-        h('span', {}, h('span', { class: 'led on' }), t('estado.on')), h('span', {}, h('span', { class: 'led' }), t('estado.off')), h('span', {}, h('span', { class: 'led av' }), t('estado.nuevo'))),
-      h('p', { class: 'm' }, t('mapa.ayuda'), ' ', h('a', { href: '#ajustes' }, t('nav.ajustes'))),
+        h('span', {}, h('span', { class: 'led on' }), t('estado.on')), h('span', {}, h('span', { class: 'led av' }), t('estado.nuevo')),
+        visibles.some((e) => !e.online) ? h('span', {}, h('span', { class: 'led' }), t('mapa.paso')) : null),
+      h('p', { class: 'm' }, ocultos ? [t('mapa.ocultos', { n: ocultos }), ' ', h('a', { href: '#equipos' }, t('nav.equipos')), '. '] : null,
+        t('mapa.ayuda'), ' ', h('a', { href: '#ajustes' }, t('nav.ajustes'))),
       h('div', { class: 'mapa' }, h('div', { class: 'lienzo', style: { width: ancho + 'px', height: alto + 'px' } }, svg, puestos.map(caja)))),
     sueltos.length ? h('section', { class: 'card' }, h('h2', {}, t('mapa.sueltos')),
       h('div', { class: 'barra' }, sueltos.map((x) => h('button', { class: 'pill', onclick: () => abrirEquipo(x.e.mac) }, nombre(x.e) + ' · ' + x.e.ip)))) : null
