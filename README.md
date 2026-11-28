@@ -108,7 +108,7 @@ Después, `sudo systemctl restart panel-red`.
 - Tras 5 fallos seguidos, la entrada espera; y con 30 fallos en 15 minutos, vengan de donde vengan, nadie puede entrar hasta que pasen. Las sesiones abiertas siguen funcionando.
 - La contraseña del router queda ligada a su MAC: si la puerta de enlace pasa a ser otro equipo (un router nuevo o uno falso), no se le envía y Ajustes avisa. Si has cambiado tú el router, vuelve a escribirla allí.
 - Los datos (historial, ajustes y contraseña del router) se guardan en `/var/lib/panel-red`, o en el volumen `datos` con Docker. La contraseña del panel se guarda cifrada (scrypt).
-- El historial se guarda 400 días. Los dispositivos sin identificar que llevan 30 días sin aparecer se olvidan (sobre todo móviles con MAC privada que cambia); sus avisos se conservan.
+- El historial se guarda 400 días. Los dispositivos sin identificar que llevan 30 días sin aparecer se olvidan (sobre todo móviles con MAC privada que cambia); sus avisos se conservan. En Dispositivos, la ✕ quita a mano un dispositivo desconectado, y la ☆ lo marca como favorito: sale el primero de la lista y no se borra nunca.
 
 ## Pruebas y licencia
 
@@ -226,7 +226,7 @@ Then `sudo systemctl restart panel-red`.
 - After 5 failures in a row, logging in has to wait; and after 30 failures in 15 minutes, from anywhere, nobody can log in until they expire. Open sessions keep working.
 - The router password is tied to the router's MAC: if the gateway becomes another device (a new router or a fake one), the password is not sent and Settings warns you. If you replaced the router yourself, type it there again.
 - Data (history, settings and router password) lives in `/var/lib/panel-red`, or in the `datos` volume with Docker. The panel password is stored as an scrypt hash.
-- History is kept for 400 days. Unidentified devices not seen for 30 days are forgotten (mostly phones with a changing private MAC); their alerts are kept.
+- History is kept for 400 days. Unidentified devices not seen for 30 days are forgotten (mostly phones with a changing private MAC); their alerts are kept. In Devices, the ✕ removes an offline device by hand, and the ☆ marks it as a favourite: it is listed first and never deleted.
 
 ## Tests and license
 

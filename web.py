@@ -217,9 +217,16 @@ def ajustes():
 def guardar_equipo(d):
     mac = str(d.get("mac", "")).lower()
     with closing(N.abrir()) as c, c:
-        e = c.execute("SELECT padre, medio, boca, auto FROM equipos WHERE mac=?", (mac,)).fetchone() if N.MAC_RE.match(mac) else None
+        e = c.execute("SELECT padre, medio, boca, auto, online, fijo FROM equipos WHERE mac=?", (mac,)).fetchone() if N.MAC_RE.match(mac) else None
         if e is None:
             return "no_existe"
+        if d.get("borrar"):
+            return borrar_equipo(c, mac, e)
+        if "fijo" in d:  # la estrella: solo eso, sin tocar lo demas
+            if not isinstance(d["fijo"], bool):
+                return "no_valido"
+            c.execute("UPDATE equipos SET fijo=? WHERE mac=?", (int(d["fijo"]), mac))
+            return ""
         tipo, padre, medio = (str(d.get(k, "")) for k in ("tipo", "padre", "medio"))
         if tipo not in N.TIPOS or medio not in N.MEDIOS:
             return "no_valido"
@@ -233,6 +240,21 @@ def guardar_equipo(d):
         auto = e["auto"] if (padre, medio, boca) == tuple(e[k] or "" for k in ("padre", "medio", "boca")) else 0
         c.execute("UPDATE equipos SET nombre=?, tipo=?, padre=?, medio=?, boca=?, conocido=1, auto=? WHERE mac=?",
                   (texto(d, "nombre", 40), tipo, padre, medio, boca, auto, mac))
+    return ""
+
+
+def borrar_equipo(c, mac, e):
+    """Solo lo desconectado (lo conectado volveria a salir en el siguiente escaneo), si no es favorito y si nada cuelga de el."""
+    if e["fijo"]:
+        return "fijo"
+    if e["online"]:
+        return "conectado"
+    if c.execute("SELECT 1 FROM equipos WHERE padre=? UNION SELECT 1 FROM nodos WHERE padre=?", (mac, mac)).fetchone():
+        return "tiene_hijos"
+    bocas = N.meta_json(c, "bocas", {})
+    if mac in bocas.values():
+        N.meta_json(c, "bocas", valor={k: v for k, v in bocas.items() if v != mac})
+    red.borrar(c, mac)
     return ""
 
 

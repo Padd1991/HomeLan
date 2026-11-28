@@ -128,13 +128,23 @@ main{display:flex;flex-direction:column;gap:18px}
 
 /* ---------------------------------------------------------------- tablas */
 .tabla{overflow-x:auto}
-.g{display:grid;grid-template-columns:minmax(170px,1.4fr) 110px 122px 160px minmax(150px,1fr) 130px;gap:12px;align-items:center;min-width:920px;
+.g{display:grid;grid-template-columns:64px minmax(150px,1.4fr) 110px 122px 160px minmax(120px,1fr) 130px;gap:12px;align-items:center;min-width:950px;
   padding:0 12px;width:100%;text-align:left}
 .cab{min-height:36px;font-size:14px;color:var(--tenue)}
 .row{min-height:46px;background:transparent;border:0;border-top:1px solid var(--linea);cursor:pointer;border-left:3px solid transparent;padding-left:9px}
 .row:hover{background:var(--chapa2)}
 .row[aria-pressed=true]{background:var(--chapa2);border-left-color:var(--cat6)}
 .row:focus-visible{outline-offset:-2px}
+/* La estrella y la X van encima de la primera columna (vacia) de la fila: un boton no puede ir dentro de otro.
+   Al principio, para que se vean sin desplazar la tabla. */
+.fila{position:relative;min-width:950px}
+.acciones{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:flex;gap:2px}
+.icono{width:32px;height:32px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--tenue);
+  font-size:17px;line-height:1;cursor:pointer}
+.icono:hover{border-color:var(--linea2);background:var(--chapa);color:var(--tinta)}
+.estrella[aria-pressed=true]{color:var(--ambar)}
+.quitar{font-size:15px}
+.quitar:hover{color:var(--err)}
 .lg{display:grid;grid-template-columns:70px minmax(150px,1fr) 122px 170px minmax(220px,1.4fr);gap:12px;min-width:860px;padding:11px 10px;border-top:1px solid var(--linea)}
 
 /* ---------------------------------------------------------------- controles */

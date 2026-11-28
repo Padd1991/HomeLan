@@ -46,7 +46,9 @@ CREATE TABLE IF NOT EXISTS meta(clave TEXT PRIMARY KEY, valor TEXT);
 COLUMNAS = {
     # auto=1: el panel coloca el equipo en el mapa. Los que ya existian al migrar se quedan donde estan (0).
     "equipos": {"auto": "INTEGER DEFAULT 0", "r_punto": "TEXT DEFAULT ''", "r_rssi": "INTEGER", "r_tx": "INTEGER",
-                "r_rx": "INTEGER", "r_modo": "TEXT DEFAULT ''", "r_ts": "INTEGER DEFAULT 0"},
+                "r_rx": "INTEGER", "r_modo": "TEXT DEFAULT ''", "r_ts": "INTEGER DEFAULT 0",
+                # fijo=1: favorito. Sale el primero en la lista y no se borra (ni a mano ni al olvidar).
+                "fijo": "INTEGER DEFAULT 0"},
     "eventos": {"datos": "TEXT"},
 }
 TIPOS_ANTIGUOS = {"Red": "red", "Servidor": "servidor", "Ordenador": "ordenador", "Móvil": "movil",

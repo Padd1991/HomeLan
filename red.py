@@ -204,18 +204,23 @@ def aplicar(c, encontrados, ahora, defectos=None):
 
 
 def olvidar(c, ahora):
-    """Borra los equipos sin identificar que llevan OLVIDO sin verse, salvo si algo cuelga de ellos.
+    """Borra los equipos sin identificar que llevan OLVIDO sin verse, salvo favoritos o si algo cuelga de ellos.
 
     Sin esto, cada MAC privada nueva de un movil se queda para siempre en la lista. Sus avisos se conservan.
     """
     usados = {r[0] for r in c.execute("SELECT padre FROM equipos UNION SELECT padre FROM nodos")}
     usados |= set(N.meta_json(c, "bocas", {}).values()) | {N.meta(c, "router_mac"), N.meta(c, "yo")}
-    viejos = [r["mac"] for r in c.execute("SELECT mac FROM equipos WHERE conocido=0 AND online=0 AND visto_n<?",
+    viejos = [r["mac"] for r in c.execute("SELECT mac FROM equipos WHERE conocido=0 AND online=0 AND fijo=0 AND visto_n<?",
                                           (ahora - OLVIDO,)) if r["mac"] not in usados]
     for mac in viejos:
-        for tabla in ("equipos", "sesiones", "puntos"):
-            c.execute(f"DELETE FROM {tabla} WHERE mac=?", (mac,))
+        borrar(c, mac)
     return len(viejos)
+
+
+def borrar(c, mac):
+    """Quita un equipo y sus conexiones. Sus avisos se conservan; si vuelve a verse, aparece como nuevo."""
+    for tabla in ("equipos", "sesiones", "puntos"):
+        c.execute(f"DELETE FROM {tabla} WHERE mac=?", (mac,))
 
 
 ESTADO_ESCANER = {"gw": None, "dev": None, "rango": "", "red": ""}  # red: la red entera, si no se escanea toda

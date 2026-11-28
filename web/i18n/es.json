@@ -233,5 +233,12 @@
   "error.sin_conexion": "Sin conexión con el panel.",
   "error.no_coinciden": "Las contraseñas no coinciden.",
   "error.interno": "Algo ha fallado en el panel. Vuelve a probar; si sigue, mira su registro.",
-  "error.codigo_malo": "El código de instalación no es ese. Míralo en el registro del panel."
+  "error.codigo_malo": "El código de instalación no es ese. Míralo en el registro del panel.",
+  "quitar_x": "Quitar {x}",
+  "quitar_confirmar": "¿Quitar «{x}» de la lista? Se borra su historial de conexiones. Si vuelve a conectarse, aparecerá como nuevo.",
+  "error.conectado": "Solo se pueden quitar los equipos desconectados.",
+  "fijo.poner": "Favorito: sale el primero y no se borra",
+  "fijo.quitar": "Quitar de favoritos",
+  "fijo.aria": "Favorito: {x}",
+  "error.fijo": "Es un favorito: quítale la estrella antes de borrarlo."
 }

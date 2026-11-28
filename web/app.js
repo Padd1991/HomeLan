@@ -382,10 +382,29 @@ function formulario(e) {
 function filas() {
   const q = st.q.trim().toLowerCase();
   return st.d.equipos.filter((e) => (st.tipo === 'todos' || (st.tipo === 'nuevos' ? !e.conocido : e.tipo === st.tipo)) && (!q || [nombre(e), e.host, e.ip, e.mac, e.fabricante].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => ipn(a.ip) - ipn(b.ip))
-    .map((e) => h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
-      h('span', {}, nombre(e)), h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s' }, e.mac),
-      h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e))));
+    .sort((a, b) => (b.fijo || 0) - (a.fijo || 0) || ipn(a.ip) - ipn(b.ip))  // favoritos primero
+    .map((e) => h('div', { class: 'fila' },
+      h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
+        h('span'), h('span', {}, nombre(e)), h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s' }, e.mac),
+        h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e))),
+      h('span', { class: 'acciones' },
+        h('button', { class: 'icono estrella', type: 'button', 'aria-pressed': String(!!e.fijo), title: t(e.fijo ? 'fijo.quitar' : 'fijo.poner'), 'aria-label': t('fijo.aria', { x: nombre(e) }), onclick: () => fijar(e) }, e.fijo ? '★' : '☆'),
+        e.online || e.fijo ? null : h('button', { class: 'icono quitar', type: 'button', title: t('quitar_x', { x: nombre(e) }), 'aria-label': t('quitar_x', { x: nombre(e) }), onclick: () => quitarEquipo(e) }, '✕'))));
+}
+
+async function fijar(e) {
+  const r = await api('equipo', { mac: e.mac, fijo: !e.fijo });
+  if (r.error) { alert(errorTxt(r.error)); return; }
+  await cargar(); repintar();
+}
+
+// Solo lo desconectado: lo conectado volveria a salir en el siguiente escaneo.
+async function quitarEquipo(e) {
+  if (!confirm(t('quitar_confirmar', { x: nombre(e) }))) return;
+  const r = await api('equipo', { mac: e.mac, borrar: true });
+  if (r.error) { alert(errorTxt(r.error)); return; }
+  if (st.sel === e.mac) st.sel = null;
+  await cargar(); repintar();
 }
 
 function verEquipos() {
@@ -401,7 +420,7 @@ function verEquipos() {
       filtros.map((tp) => h('button', { class: 'pill', 'aria-pressed': String(tp === st.tipo), onclick: () => { st.tipo = tp; repintar(); } }, tp === 'todos' ? t('todos') : tp === 'nuevos' ? t('por_identificar', { n: nuevos }) : etTipo(tp)))),
     h('div', { class: 'cols' },
       h('section', { class: 'card ancha' }, h('h2', {}, t('nav.equipos')), h('div', { class: 'tabla' },
-        h('div', { class: 'g cab' }, ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', {}, t(x)))), cuerpo)),
+        h('div', { class: 'g cab' }, h('span'), ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', {}, t(x)))), cuerpo)),
       e ? ficha(e) : null)
   ];
 }

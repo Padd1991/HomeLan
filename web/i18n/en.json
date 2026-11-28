@@ -233,5 +233,12 @@
   "error.sin_conexion": "Can't reach the panel.",
   "error.no_coinciden": "The passwords don't match.",
   "error.interno": "Something went wrong in the panel. Try again; if it keeps failing, check its log.",
-  "error.codigo_malo": "That is not the setup code. Check the panel's log."
+  "error.codigo_malo": "That is not the setup code. Check the panel's log.",
+  "quitar_x": "Remove {x}",
+  "quitar_confirmar": "Remove “{x}” from the list? Its connection history is deleted. If it connects again, it will show up as new.",
+  "error.conectado": "Only offline devices can be removed.",
+  "fijo.poner": "Favourite: shown first and never deleted",
+  "fijo.quitar": "Remove from favourites",
+  "fijo.aria": "Favourite: {x}",
+  "error.fijo": "It is a favourite: remove its star before deleting it."
 }

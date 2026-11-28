@@ -224,7 +224,7 @@ N.migrar(v3)
 assert [r["boca"] for r in v3.execute("SELECT boca FROM equipos ORDER BY mac")] == ["wifi5", "wifi24-2", "wifi24", "WiFi del salon"]
 assert N.meta(v3, "esquema") == "4"
 
-# Olvido: sin identificar y sin verse 30 dias se borra; lo identificado, lo conectado y aquello de lo que algo cuelga, no
+# Olvido: sin identificar y sin verse 30 dias se borra; lo identificado, lo conectado, los favoritos y aquello de lo que algo cuelga, no
 o = memoria()
 ahora, viejo = 100_000_000, 100_000_000 - red.OLVIDO - 1
 for mac, conocido, online, visto, padre in (("02:00:00:00:00:01", 0, 0, viejo, ""),         # se olvida
@@ -234,18 +234,19 @@ for mac, conocido, online, visto, padre in (("02:00:00:00:00:01", 0, 0, viejo, "
                                              ("02:00:00:00:00:05", 0, 0, viejo, ""),         # cuelga algo de el
                                              ("02:00:00:00:00:06", 0, 0, viejo, "02:00:00:00:00:05"),  # se olvida
                                              ("02:00:00:00:00:07", 0, 0, viejo, ""),         # esta en una boca
-                                             ("02:00:00:00:00:08", 0, 0, viejo, "internet")):  # el router
-    o.execute("INSERT INTO equipos(mac,ip,conocido,online,visto_1,visto_n,padre) VALUES(?,?,?,?,?,?,?)",
-              (mac, "10.0.0.1", conocido, online, visto, visto, padre))
+                                             ("02:00:00:00:00:08", 0, 0, viejo, "internet"),  # el router
+                                             ("02:00:00:00:00:09", 0, 0, viejo, "")):        # favorito
+    o.execute("INSERT INTO equipos(mac,ip,conocido,online,visto_1,visto_n,padre,fijo) VALUES(?,?,?,?,?,?,?,?)",
+              (mac, "10.0.0.1", conocido, online, visto, visto, padre, int(mac.endswith("9"))))
     o.execute("INSERT INTO sesiones(mac,ip,inicio,fin,abierta) VALUES(?,?,?,?,0)", (mac, "10.0.0.1", visto, visto))
     N.evento(o, visto, "nuevo", mac, "10.0.0.1")
 N.meta_json(o, "bocas", valor={"LAN2": "02:00:00:00:00:07"})
 N.meta(o, "router_mac", "02:00:00:00:00:08")
 assert red.olvidar(o, ahora) == 2
 quedan = {r["mac"][-1] for r in o.execute("SELECT mac FROM equipos")}
-assert quedan == set("234578"), quedan
+assert quedan == set("2345789"), quedan
 assert {r["mac"][-1] for r in o.execute("SELECT DISTINCT mac FROM sesiones")} == quedan
-assert o.execute("SELECT COUNT(*) n FROM eventos").fetchone()["n"] == 8  # los avisos se conservan
+assert o.execute("SELECT COUNT(*) n FROM eventos").fetchone()["n"] == 9  # los avisos se conservan
 assert red.olvidar(o, ahora) == 1  # al dia siguiente, el 5: ya no cuelga nada de el
 assert red.olvidar(o, ahora) == 0
 
