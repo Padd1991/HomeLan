@@ -217,16 +217,17 @@ def ajustes():
 def guardar_equipo(d):
     mac = str(d.get("mac", "")).lower()
     with closing(N.abrir()) as c, c:
-        e = c.execute("SELECT padre, medio, boca, auto, online, fijo FROM equipos WHERE mac=?", (mac,)).fetchone() if N.MAC_RE.match(mac) else None
+        e = c.execute("SELECT padre, medio, boca, auto, online, bloqueado FROM equipos WHERE mac=?", (mac,)).fetchone() if N.MAC_RE.match(mac) else None
         if e is None:
             return "no_existe"
         if d.get("borrar"):
             return borrar_equipo(c, mac, e)
-        if "fijo" in d:  # la estrella: solo eso, sin tocar lo demas
-            if not isinstance(d["fijo"], bool):
-                return "no_valido"
-            c.execute("UPDATE equipos SET fijo=? WHERE mac=?", (int(d["fijo"]), mac))
-            return ""
+        for marca in ("fijo", "bloqueado"):  # la estrella o el candado: solo eso, sin tocar lo demas
+            if marca in d:
+                if not isinstance(d[marca], bool):
+                    return "no_valido"
+                c.execute(f"UPDATE equipos SET {marca}=? WHERE mac=?", (int(d[marca]), mac))
+                return ""
         tipo, padre, medio = (str(d.get(k, "")) for k in ("tipo", "padre", "medio"))
         if tipo not in N.TIPOS or medio not in N.MEDIOS:
             return "no_valido"
@@ -244,9 +245,9 @@ def guardar_equipo(d):
 
 
 def borrar_equipo(c, mac, e):
-    """Solo lo desconectado (lo conectado volveria a salir en el siguiente escaneo), si no es favorito y si nada cuelga de el."""
-    if e["fijo"]:
-        return "fijo"
+    """Solo lo desconectado (lo conectado volveria a salir en el siguiente escaneo), sin candado y si nada cuelga de el."""
+    if e["bloqueado"]:
+        return "bloqueado"
     if e["online"]:
         return "conectado"
     if c.execute("SELECT 1 FROM equipos WHERE padre=? UNION SELECT 1 FROM nodos WHERE padre=?", (mac, mac)).fetchone():

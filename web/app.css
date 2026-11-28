@@ -128,23 +128,37 @@ main{display:flex;flex-direction:column;gap:18px}
 
 /* ---------------------------------------------------------------- tablas */
 .tabla{overflow-x:auto}
-.g{display:grid;grid-template-columns:64px minmax(150px,1.4fr) 110px 122px 160px minmax(120px,1fr) 130px;gap:12px;align-items:center;min-width:950px;
+.g{display:grid;grid-template-columns:minmax(140px,1.4fr) 110px 122px 160px minmax(120px,1fr) 130px 36px;gap:12px;align-items:center;min-width:920px;
   padding:0 12px;width:100%;text-align:left}
 .cab{min-height:36px;font-size:14px;color:var(--tenue)}
 .row{min-height:46px;background:transparent;border:0;border-top:1px solid var(--linea);cursor:pointer;border-left:3px solid transparent;padding-left:9px}
 .row:hover{background:var(--chapa2)}
 .row[aria-pressed=true]{background:var(--chapa2);border-left-color:var(--cat6)}
 .row:focus-visible{outline-offset:-2px}
-/* La estrella y la X van encima de la primera columna (vacia) de la fila: un boton no puede ir dentro de otro.
-   Al principio, para que se vean sin desplazar la tabla. */
-.fila{position:relative;min-width:950px}
-.acciones{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:flex;gap:2px}
-.icono{width:32px;height:32px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--tenue);
-  font-size:17px;line-height:1;cursor:pointer}
-.icono:hover{border-color:var(--linea2);background:var(--chapa);color:var(--tinta)}
-.estrella[aria-pressed=true]{color:var(--ambar)}
-.quitar{font-size:15px}
-.quitar:hover{color:var(--err)}
+/* Los tres puntos van encima de la ultima columna (vacia) de la fila: un boton no puede ir dentro de otro. */
+.fila{position:relative;min-width:920px}
+.icono{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:3px;
+  background:transparent;color:var(--tenue);cursor:pointer}
+.icono:hover,.icono[aria-expanded=true]{border-color:var(--linea2);background:var(--chapa);color:var(--tinta)}
+.kebab{position:absolute;right:12px;top:50%;transform:translateY(-50%)}
+.ico{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ico.lleno{fill:currentColor}
+.ico.puntos{fill:currentColor;stroke:none}
+.ico.estrella.lleno{color:var(--ambar)}
+.nom{display:flex;align-items:center;gap:6px}
+.nom .ico{width:15px;height:15px;color:var(--tenue)}
+.nom .ico.lleno{color:var(--ambar)}
+.menu{position:fixed;inset:auto;margin:0;min-width:250px;max-width:calc(100vw - 16px);padding:6px;background:var(--chapa);color:var(--tinta);
+  border:1px solid var(--linea2);border-radius:4px;box-shadow:0 10px 28px rgba(0,0,0,.35)}
+.menu hr{border:0;border-top:1px solid var(--linea);margin:6px 2px}
+.opcion{display:flex;align-items:flex-start;gap:12px;width:100%;min-height:44px;padding:9px 10px;border:0;border-radius:3px;
+  background:transparent;color:inherit;text-align:left;cursor:pointer}
+.opcion .ico{margin-top:1px}
+.opcion span{display:flex;flex-direction:column;gap:2px}
+.opcion small{font-size:13px;color:var(--tenue)}
+.opcion:hover:not(:disabled),.opcion:focus-visible{background:var(--chapa2);outline:none}
+.opcion:disabled{cursor:default;color:var(--tenue)}
+.opcion:last-child:not(:disabled):hover{color:var(--err)}
 .lg{display:grid;grid-template-columns:70px minmax(150px,1fr) 122px 170px minmax(220px,1.4fr);gap:12px;min-width:860px;padding:11px 10px;border-top:1px solid var(--linea)}
 
 /* ---------------------------------------------------------------- controles */

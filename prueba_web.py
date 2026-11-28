@@ -146,7 +146,7 @@ movil = {"mac": MOVIL, "nombre": "Movil", "tipo": "movil", "padre": ROUTER, "med
 assert pedir("/api/equipo", movil, cookie=ck)[1]["error"] == "" and auto() == 1
 assert pedir("/api/equipo", {**movil, "boca": "salon"}, cookie=ck)[1]["error"] == "" and auto() == 0
 
-# Quitar equipos: solo desconectados, sin nada colgando y sin estrella; la estrella no toca lo demas
+# Quitar equipos: solo desconectados, sin nada colgando y sin candado; la estrella y el candado no tocan lo demas
 VIEJO, HIJO = "00:00:5e:00:53:05", "00:00:5e:00:53:06"
 with closing(N.abrir()) as c, c:
     for mac, padre in ((VIEJO, ""), (HIJO, VIEJO)):
@@ -155,11 +155,13 @@ with closing(N.abrir()) as c, c:
     N.meta_json(c, "bocas", valor={"LAN3": HIJO})
 borrar = lambda mac: pedir("/api/equipo", {"mac": mac, "borrar": True}, cookie=ck)[1]["error"]
 assert borrar(MOVIL) == "conectado" and borrar("00:00:5e:00:53:99") == "no_existe" and borrar(VIEJO) == "tiene_hijos"
-assert pedir("/api/equipo", {"mac": HIJO, "fijo": "si"}, cookie=ck)[1]["error"] == "no_valido"
-assert pedir("/api/equipo", {"mac": HIJO, "fijo": True}, cookie=ck)[1]["error"] == "" and borrar(HIJO) == "fijo"
+marcar = lambda **k: pedir("/api/equipo", {"mac": HIJO, **k}, cookie=ck)[1]["error"]
+assert marcar(fijo="si") == "no_valido" and marcar(bloqueado=1) == "no_valido"
+assert marcar(bloqueado=True) == "" and borrar(HIJO) == "bloqueado"
+assert marcar(fijo=True) == ""
 with closing(N.abrir()) as c:
-    assert tuple(c.execute("SELECT fijo, conocido, padre FROM equipos WHERE mac=?", (HIJO,)).fetchone()) == (1, 0, VIEJO)
-assert pedir("/api/equipo", {"mac": HIJO, "fijo": False}, cookie=ck)[1]["error"] == ""
+    assert tuple(c.execute("SELECT fijo, bloqueado, conocido, padre FROM equipos WHERE mac=?", (HIJO,)).fetchone()) == (1, 1, 0, VIEJO)
+assert marcar(bloqueado=False) == ""  # un favorito sin candado si se puede quitar
 assert borrar(HIJO) == "" and borrar(VIEJO) == ""  # sin el hijo, el padre ya se puede quitar
 with closing(N.abrir()) as c:
     assert not c.execute("SELECT 1 FROM equipos WHERE mac IN (?,?) UNION SELECT 1 FROM sesiones WHERE mac IN (?,?)",

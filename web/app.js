@@ -33,7 +33,7 @@ const idiomaPreferido = (servidor) => {
   return (navigator.language || 'es').toLowerCase().startsWith('es') ? 'es' : 'en';
 };
 
-const st = { s: null, d: null, aj: null, q: '', tipo: 'todos', sel: null, dia: 0, quien: null, hist: null, editando: false, msg: '', traf: null, rango: 86400, punto: null, sobre: false, tabla: false, primera: false, encendido: false };
+const st = { s: null, d: null, aj: null, q: '', tipo: 'todos', sel: null, dia: 0, quien: null, hist: null, editando: false, menu: false, msg: '', traf: null, rango: 86400, punto: null, sobre: false, tabla: false, primera: false, encendido: false };
 const porMac = (m) => st.d.equipos.find((e) => e.mac === m);
 const nodo = (id) => st.d.nodos.find((n) => n.id === id);
 const nombre = (e) => e.nombre || e.host || (e.mac === st.d.yo ? t('este_panel') : e.mac === st.d.router_mac ? t('router') : t(e.privada ? 'sin_id_privada' : 'sin_id'));
@@ -379,26 +379,81 @@ function formulario(e) {
       h('button', { class: 'pill', type: 'button', onclick: () => { st.editando = false; repintar(); } }, t('cancelar')), err)));
 }
 
+// Iconos de trazo, del color del texto (cambian solos con el tema).
+const ICONOS = {
+  estrella: [['path', { d: 'M12 3.2l2.7 5.5 6 .9-4.4 4.2 1.1 6L12 17l-5.4 2.8 1.1-6-4.4-4.2 6-.9z' }]],
+  candado: [['rect', { x: 5, y: 11, width: 14, height: 9.5, rx: 2 }], ['path', { d: 'M8.5 11V7.8a3.5 3.5 0 0 1 7 0V11' }]],
+  abierto: [['rect', { x: 5, y: 11, width: 14, height: 9.5, rx: 2 }], ['path', { d: 'M8.5 11V7.8a3.5 3.5 0 0 1 6.8-1.2' }]],
+  quitar: [['path', { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' }]],
+  puntos: [['circle', { cx: 12, cy: 5.5, r: 1.7 }], ['circle', { cx: 12, cy: 12, r: 1.7 }], ['circle', { cx: 12, cy: 18.5, r: 1.7 }]],
+};
+function icono(n, clase, texto) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  const at = (el, o) => { Object.entries(o).forEach(([k, v]) => el.setAttribute(k, v)); return el; };
+  at(svg, { viewBox: '0 0 24 24', class: 'ico ' + n + (clase ? ' ' + clase : '') });
+  at(svg, texto ? { role: 'img', 'aria-label': texto } : { 'aria-hidden': 'true' });
+  ICONOS[n].forEach(([tag, o]) => svg.append(at(document.createElementNS(ns, tag), o)));
+  return svg;
+}
+
 function filas() {
   const q = st.q.trim().toLowerCase();
   return st.d.equipos.filter((e) => (st.tipo === 'todos' || (st.tipo === 'nuevos' ? !e.conocido : e.tipo === st.tipo)) && (!q || [nombre(e), e.host, e.ip, e.mac, e.fabricante].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => (b.fijo || 0) - (a.fijo || 0) || ipn(a.ip) - ipn(b.ip))  // favoritos primero
     .map((e) => h('div', { class: 'fila' },
       h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
-        h('span'), h('span', {}, nombre(e)), h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s' }, e.mac),
-        h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e))),
-      h('span', { class: 'acciones' },
-        h('button', { class: 'icono estrella', type: 'button', 'aria-pressed': String(!!e.fijo), title: t(e.fijo ? 'fijo.quitar' : 'fijo.poner'), 'aria-label': t('fijo.aria', { x: nombre(e) }), onclick: () => fijar(e) }, e.fijo ? '★' : '☆'),
-        e.online || e.fijo ? null : h('button', { class: 'icono quitar', type: 'button', title: t('quitar_x', { x: nombre(e) }), 'aria-label': t('quitar_x', { x: nombre(e) }), onclick: () => quitarEquipo(e) }, '✕'))));
+        h('span', { class: 'nom' }, nombre(e), e.fijo ? icono('estrella', 'lleno', t('marca.favorito')) : null, e.bloqueado ? icono('candado', '', t('marca.bloqueado')) : null),
+        h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s' }, e.mac),
+        h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e)), h('span')),
+      h('button', { class: 'icono kebab', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: t('menu.opciones'), 'aria-label': t('menu.titulo', { x: nombre(e) }), onclick: (ev) => abrirMenu(ev.currentTarget, e) }, icono('puntos'))));
 }
 
-async function fijar(e) {
-  const r = await api('equipo', { mac: e.mac, fijo: !e.fijo });
+// Menu de cada fila: un popover, que va por encima de todo (la tabla, con su barra de desplazamiento, lo recortaria)
+// y se cierra solo al pulsar fuera o con Esc. Mientras esta abierto, el refresco no repinta (se cerraria).
+let cierre = { mac: '', ts: 0 };
+function abrirMenu(boton, e) {
+  // Pulsar fuera lo cierra antes del click: si ese click es en sus propios tres puntos, no se vuelve a abrir.
+  if (cierre.mac === e.mac && Date.now() - cierre.ts < 400) return;
+  const opcion = (ico, txt, nota, accion, no) => h('button', { type: 'button', role: 'menuitem', class: 'opcion', disabled: no,
+    onclick: async () => { menu.hidePopover(); await accion(); } }, ico, h('span', {}, txt, nota ? h('small', {}, nota) : null));
+  const items = () => [...menu.querySelectorAll('.opcion:not(:disabled)')];
+  const menu = h('div', { class: 'menu', popover: 'auto', role: 'menu', 'aria-label': t('menu.titulo', { x: nombre(e) }),
+    ontoggle: (ev) => {
+      if (ev.newState !== 'closed') return;
+      cierre = { mac: e.mac, ts: Date.now() };
+      st.menu = false; boton.setAttribute('aria-expanded', 'false');
+      if (!document.activeElement || document.activeElement === document.body || menu.contains(document.activeElement)) boton.focus({ preventScroll: true });
+      menu.remove();
+    },
+    onkeydown: (ev) => {
+      const l = items(), i = l.indexOf(document.activeElement);
+      const a = { ArrowDown: (i + 1) % l.length, ArrowUp: (i - 1 + l.length) % l.length, Home: 0, End: l.length - 1 }[ev.key];
+      if (a !== undefined) { ev.preventDefault(); l[a].focus({ preventScroll: true }); } else if (ev.key === 'Tab') menu.hidePopover();
+    } },
+  opcion(icono('estrella', e.fijo ? 'lleno' : ''), t(e.fijo ? 'menu.favorito_quitar' : 'menu.favorito'), t('menu.favorito_nota'), () => marcar(e, 'fijo')),
+  opcion(icono(e.bloqueado ? 'abierto' : 'candado'), t(e.bloqueado ? 'menu.desbloquear' : 'menu.bloquear'), t(e.bloqueado ? 'menu.bloqueado_nota' : 'menu.bloquear_nota'), () => marcar(e, 'bloqueado')),
+  h('hr', { role: 'separator' }),
+  opcion(icono('quitar'), t('menu.eliminar'), e.online ? t('menu.eliminar_conectado') : e.bloqueado ? t('menu.eliminar_bloqueado') : null, () => quitarEquipo(e), !!(e.online || e.bloqueado)));
+  document.body.append(menu);
+  st.menu = true;
+  menu.showPopover();
+  boton.setAttribute('aria-expanded', 'true');
+  const b = boton.getBoundingClientRect(), m = menu.getBoundingClientRect();
+  const arriba = b.bottom + 4 + m.height > innerHeight - 8 && b.top - 4 - m.height > 8;  // sin sitio debajo: hacia arriba
+  menu.style.top = (arriba ? b.top - 4 - m.height : b.bottom + 4) + 'px';
+  menu.style.left = Math.max(8, Math.min(b.right - m.width, innerWidth - m.width - 8)) + 'px';
+  items()[0].focus({ preventScroll: true });  // sin mover la pagina: el desplazamiento lo cerraria
+}
+// Al desplazar la pagina, el menu se quedaria flotando lejos de su fila: se cierra.
+['scroll', 'resize'].forEach((ev) => window.addEventListener(ev, () => document.querySelectorAll('.menu').forEach((m) => m.hidePopover()), true));
+
+async function marcar(e, marca) {
+  const r = await api('equipo', { mac: e.mac, [marca]: !e[marca] });
   if (r.error) { alert(errorTxt(r.error)); return; }
   await cargar(); repintar();
 }
 
-// Solo lo desconectado: lo conectado volveria a salir en el siguiente escaneo.
+// Solo lo desconectado y sin candado: lo conectado volveria a salir en el siguiente escaneo.
 async function quitarEquipo(e) {
   if (!confirm(t('quitar_confirmar', { x: nombre(e) }))) return;
   const r = await api('equipo', { mac: e.mac, borrar: true });
@@ -420,7 +475,7 @@ function verEquipos() {
       filtros.map((tp) => h('button', { class: 'pill', 'aria-pressed': String(tp === st.tipo), onclick: () => { st.tipo = tp; repintar(); } }, tp === 'todos' ? t('todos') : tp === 'nuevos' ? t('por_identificar', { n: nuevos }) : etTipo(tp)))),
     h('div', { class: 'cols' },
       h('section', { class: 'card ancha' }, h('h2', {}, t('nav.equipos')), h('div', { class: 'tabla' },
-        h('div', { class: 'g cab' }, h('span'), ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', {}, t(x)))), cuerpo)),
+        h('div', { class: 'g cab' }, ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', {}, t(x))), h('span')), cuerpo)),
       e ? ficha(e) : null)
   ];
 }
@@ -585,7 +640,7 @@ async function cargar() {
   st.d = d;
   // No repintar mientras se escribe ni en ajustes: se perderia lo escrito.
   const act = document.activeElement;
-  if (!st.editando && !st.sobre && vista() !== 'ajustes' && !(act && act.matches('input,select'))) { repintar(); return; }
+  if (!st.editando && !st.sobre && !st.menu && vista() !== 'ajustes' && !(act && act.matches('input,select'))) { repintar(); return; }
   // Sin repintar todo, al menos lo que cambia solo: la hora del ultimo escaneo y el estado del router.
   pintarEscaneo();
   if ($('estado-router')) $('estado-router').replaceChildren(...estadoRouter());
