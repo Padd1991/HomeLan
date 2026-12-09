@@ -1,6 +1,7 @@
 # HomeLan: panel de red / network panel
 # Necesita la red del equipo (network_mode: host) para ver los dispositivos por ARP y el router por UPnP.
-FROM python:3.13-slim
+# Fijada por hash: una etiqueta movida no cambia lo que se construye. Dependabot propone las actualizaciones.
+FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends arp-scan iproute2 tzdata libcap2-bin \

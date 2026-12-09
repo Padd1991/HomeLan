@@ -33,7 +33,7 @@ const idiomaPreferido = (servidor) => {
   return (navigator.language || 'es').toLowerCase().startsWith('es') ? 'es' : 'en';
 };
 
-const st = { s: null, d: null, aj: null, q: '', tipo: 'todos', sel: null, dia: 0, quien: null, hist: null, editando: false, msg: '', traf: null, rango: 86400, punto: null, sobre: false, tabla: false, primera: false };
+const st = { s: null, d: null, aj: null, q: '', tipo: 'todos', sel: null, dia: 0, quien: null, hist: null, editando: false, menu: false, msg: '', traf: null, rango: 86400, punto: null, sobre: false, tabla: false, primera: false, encendido: false };
 const porMac = (m) => st.d.equipos.find((e) => e.mac === m);
 const nodo = (id) => st.d.nodos.find((n) => n.id === id);
 const nombre = (e) => e.nombre || e.host || (e.mac === st.d.yo ? t('este_panel') : e.mac === st.d.router_mac ? t('router') : t(e.privada ? 'sin_id_privada' : 'sin_id'));
@@ -57,10 +57,11 @@ function etPunto(p) {
   if (!m) return p || '';
   return t(m[1] === '5' ? 'punto.wifi5' : 'punto.wifi24') + (m[2] ? ' ' + t('punto.red', { n: m[2] }) : '');
 }
+// Los colores salen de las variables de app.css (cambian con el tema claro u oscuro).
 function colorPunto(p) {
-  if (p.startsWith('wifi5')) return '#3987e5';
-  if (p.startsWith('wifi24')) return '#d95926';
-  return st.d.bocas[p] && porMac(st.d.bocas[p]) ? '#199e70' : '#8fa1a8';
+  if (p.startsWith('wifi5')) return 'var(--cat6)';
+  if (p.startsWith('wifi24')) return 'var(--wifi24)';
+  return st.d.bocas[p] && porMac(st.d.bocas[p]) ? 'var(--otro)' : 'var(--gris)';
 }
 const etBoca = (b) => (/^wifi/.test(b || '') ? etPunto(b) : b || '');
 const etTipo = (k) => t('tipo.' + k);
@@ -98,11 +99,13 @@ function verBienvenida() {
       ev.preventDefault();
       const f = Object.fromEntries(new FormData(ev.target));
       if (f.clave !== f.clave2) { err.textContent = t('error.no_coinciden'); return; }
-      const r = await api('configurar', { clave: f.clave, nombre: f.nombre, idioma: LANG });
+      const r = await api('configurar', { clave: f.clave, nombre: f.nombre, idioma: LANG, codigo: f.codigo });
       if (r.error === 'ya_configurado') { iniciar(); return; }  // otra pestaña se adelanto: a entrar
       if (r.error) { err.textContent = errorTxt(r.error); return; }
       st.primera = true; location.hash = '#ajustes'; iniciar();
     } },
+    h('label', {}, t('bienvenida.codigo'), h('input', { name: 'codigo', required: true, autocomplete: 'off', spellcheck: 'false', placeholder: 'ABCD-EFGH', maxlength: 12, class: 'mono' })),
+    h('p', { class: 'm' }, t('bienvenida.codigo_ayuda')),
     h('label', {}, t('bienvenida.nombre'), h('input', { name: 'nombre', maxlength: 40, value: t('nombre_defecto') })),
     h('label', {}, t('bienvenida.clave'), h('input', { name: 'clave', type: 'password', minlength: 8, required: true, autocomplete: 'new-password' })),
     h('label', {}, t('bienvenida.clave2'), h('input', { name: 'clave2', type: 'password', minlength: 8, required: true, autocomplete: 'new-password' })),
@@ -172,8 +175,8 @@ function grafico() {
   tramos.forEach((tr) => {
     const pts = tr.length > 1 ? tr.map((p) => [x(p[0]), y(p[1])]) : [[x(tr[0][0]) - W * T2.paso / durR / 2, y(tr[0][1])], [x(tr[0][0]) + W * T2.paso / durR / 2, y(tr[0][1])]];
     const l = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
-    svg.append(at(document.createElementNS(svgNS, 'path'), { d: l + 'L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + 'L' + pts[0][0].toFixed(1) + ' ' + H + 'Z', fill: '#3987e5', 'fill-opacity': '.1' }),
-      at(document.createElementNS(svgNS, 'path'), { d: l, fill: 'none', stroke: '#3987e5', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    svg.append(at(document.createElementNS(svgNS, 'path'), { d: l + 'L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + 'L' + pts[0][0].toFixed(1) + ' ' + H + 'Z', class: 'area' }),
+      at(document.createElementNS(svgNS, 'path'), { d: l, class: 'trazo', 'vector-effect': 'non-scaling-stroke' }));
   });
   const et = (s) => (st.rango > 86400 ? cuando(s) : hora(s));
   const guia = h('div', { class: 'guia', hidden: true }), tip = h('div', { class: 'tip', hidden: true });
@@ -215,20 +218,47 @@ function grafico() {
       h('div', { class: 'ejex m mono' }, marcas.map((s) => h('span', {}, et(s))))), det);
 }
 
+// El patch panel de casa: una boca por equipo, ordenadas por IP para que no cambien de sitio.
+// La boca lleva el ultimo numero de la IP; el LED, el estado; el borde, si va por WiFi o es virtual.
+function patchPanel(q, on, nuevos) {
+  const arranca = !st.encendido;
+  st.encendido = true;
+  const puerto = (e, i) => {
+    const l = led(e);
+    if (arranca) l.style.animationDelay = (120 + i * 45) + 'ms';
+    const octeto = (e.ip || '').includes('.') ? '.' + e.ip.split('.').pop() : '';
+    return h('button', { class: 'puerto' + (e.online ? '' : ' off') + (e.conocido ? '' : ' nuevo') + (e.medio === 'wifi' ? ' wifi' : e.medio === 'virtual' ? ' virt' : ''),
+      title: nombre(e) + ' · ' + e.ip, 'aria-label': nombre(e) + ', ' + e.ip + ', ' + estadoTxt(e), onclick: () => abrirEquipo(e.mac) },
+    l, h('span', { class: 'boca', 'aria-hidden': 'true' }, octeto), h('span', { class: 'rotulo', 'aria-hidden': 'true' }, nombre(e)));
+  };
+  const orden = q.slice().sort((a, b) => ipn(a.ip) - ipn(b.ip));
+  // Bocas libres hasta completar la ultima fila, como en un panel de verdad. Hay filas de 12, 6 o 4
+  // segun el ancho: las que sobran con 6 o 4 columnas llevan una clase y app.css las oculta.
+  const falta = (c) => (c - (orden.length % c)) % c;
+  const libres = Array.from({ length: falta(12) }, (_, i) =>
+    h('span', { class: 'puerto vacio' + (i >= falta(6) ? ' sobra6' : '') + (i >= falta(4) ? ' sobra4' : ''), 'aria-hidden': 'true' },
+      h('span', { class: 'led' }), h('span', { class: 'boca' }), h('span', { class: 'rotulo' }, ' ')));
+  const cuenta = (m) => on.filter((e) => e.medio === m).length;
+  const cifra = (tt, v, s) => h('div', {}, h('dt', {}, tt), h('dd', {}, String(v), h('small', {}, s)));
+  const ley = (c, tt) => h('span', {}, h('i', { class: c }), tt);
+  return h('section', { class: 'rack' + (arranca ? ' arranca' : ''), 'aria-labelledby': 'titular' },
+    h('div', { class: 'rack-cab' }, h('h2', { class: 'titular', id: 'titular' }, t('panel.titulo', { a: on.length, b: q.length })),
+      h('div', { class: 'ley' }, ley('', t('medio.cable')), ley('w', t('medio.wifi')), ley('v', t('medio.virtual')))),
+    h('div', { class: 'puertos' }, orden.map(puerto), libres),
+    h('dl', { class: 'cifras', 'aria-label': t('cifras') },
+      cifra(t('kpi.bajada'), st.d.bajada.bps === null ? '—' : mbps(st.d.bajada.bps) + ' Mbps', st.d.bajada.bps === null ? t('kpi.sin_lectura') : t('kpi.toda_casa')),
+      cifra(t('kpi.cable'), cuenta('cable'), t('kpi.virtuales', { n: cuenta('virtual') })),
+      cifra(t('kpi.wifi'), cuenta('wifi'), t('kpi.sin_definir', { n: on.filter((e) => !e.medio).length })),
+      cifra(t('kpi.identificar'), nuevos.length, nuevos.length ? t('kpi.abrelos') : t('kpi.todo')),
+      cifra(t('kpi.cambios'), st.d.cambios_hoy, t('kpi.cambios_txt'))));
+}
+
 function verResumen() {
   const q = st.d.equipos, on = q.filter((e) => e.online), nuevos = q.filter((e) => !e.conocido);
-  const k = (tt, v, s) => h('div', { class: 'card' }, h('div', { class: 's' }, tt), h('div', { class: 'kv' }, String(v)), h('div', { class: 'm' }, s));
-  const cuenta = (m) => on.filter((e) => e.medio === m).length;
   const tipos = st.d.tipos.map((tp) => [tp, q.filter((e) => e.tipo === tp && e.online), q.filter((e) => e.tipo === tp)]).filter((x) => x[2].length);
   return [
     nuevos.length > 3 ? h('div', { class: 'aviso azul' }, t('primeros_pasos', { n: nuevos.length }), ' ', h('a', { href: '#equipos' }, t('ir_equipos'))) : null,
-    h('section', { class: 'kpis', 'aria-label': t('cifras') },
-      k(t('kpi.bajada'), st.d.bajada.bps === null ? '—' : mbps(st.d.bajada.bps) + ' Mbps', st.d.bajada.bps === null ? t('kpi.sin_lectura') : t('kpi.toda_casa')),
-      k(t('kpi.conectados'), on.length, t('kpi.de_conocidos', { n: q.length })),
-      k(t('kpi.cable'), cuenta('cable'), t('kpi.virtuales', { n: cuenta('virtual') })),
-      k(t('kpi.wifi'), cuenta('wifi'), t('kpi.sin_definir', { n: on.filter((e) => !e.medio).length })),
-      k(t('kpi.identificar'), nuevos.length, nuevos.length ? t('kpi.abrelos') : t('kpi.todo')),
-      k(t('kpi.cambios'), st.d.cambios_hoy, t('kpi.cambios_txt'))),
+    patchPanel(q, on, nuevos),
     grafico(),
     h('div', { class: 'cols' },
       h('section', { class: 'card ancha' }, h('h2', {}, t('avisos')),
@@ -240,10 +270,22 @@ function verResumen() {
 
 // ---------------------------------------------------------------- mapa
 // Arbol de izquierda a derecha: cada hoja ocupa una fila y el padre se centra entre sus hijos.
+// Solo lo conectado ahora. Un equipo desconectado se queda (atenuado) si algo conectado cuelga de el,
+// para no romper el arbol. Los nodos sin IP (switches...) son cableado fijo: se ven siempre.
+function enElMapa() {
+  const padreDe = (id) => (porMac(id) || nodo(id) || {}).padre;
+  const ver = new Set();
+  st.d.equipos.filter((e) => e.online).forEach((e) => {
+    for (let id = e.mac; id && id !== 'internet' && !ver.has(id); id = padreDe(id)) ver.add(id);  // ver.has corta los bucles
+  });
+  return st.d.equipos.filter((e) => ver.has(e.mac));
+}
+
 function verMapa() {
   const nodos = new Map([['internet', { id: 'internet', padre: '', n: { nombre: t('internet'), boca: '' }, hijos: [] }]]);
   st.d.nodos.forEach((n) => nodos.set(n.id, { id: n.id, padre: n.padre, n, hijos: [] }));
-  st.d.equipos.forEach((e) => nodos.set(e.mac, { id: e.mac, padre: e.padre, e, hijos: [] }));
+  const visibles = enElMapa(), ocultos = st.d.equipos.length - visibles.length;
+  visibles.forEach((e) => nodos.set(e.mac, { id: e.mac, padre: e.padre, e, hijos: [] }));
   const sueltos = [];
   nodos.forEach((x) => {
     if (x.id === 'internet') return;
@@ -269,10 +311,7 @@ function verMapa() {
     const p = document.createElementNS(svgNS, 'path'), x1 = x.x + W, y1 = x.y + H / 2, y2 = y.y + H / 2, mx = x1 + (PX - W) / 2;
     const m = y.e ? y.e.medio : y.n.boca === 'wifi' ? 'wifi' : 'cable';
     p.setAttribute('d', 'M' + x1 + ' ' + y1 + 'H' + mx + 'V' + y2 + 'H' + y.x);
-    p.setAttribute('fill', 'none'); p.setAttribute('stroke-width', '2');
-    p.setAttribute('stroke', m === 'wifi' ? '#6da7ec' : m === 'virtual' ? '#8fa1a8' : '#5b7079');
-    if (m === 'wifi') p.setAttribute('stroke-dasharray', '6 5');
-    if (m === 'virtual') p.setAttribute('stroke-dasharray', '2 4');
+    if (m === 'wifi' || m === 'virtual') p.setAttribute('class', 'l-' + m);
     svg.append(p);
   }));
   const caja = (x) => {
@@ -286,8 +325,10 @@ function verMapa() {
   return [
     h('section', { class: 'card' }, h('h2', {}, t('mapa.titulo')),
       h('div', { class: 'ley' }, ley('', t('medio.cable')), ley('w', t('medio.wifi')), ley('v', t('medio.virtual')),
-        h('span', {}, h('span', { class: 'led on' }), t('estado.on')), h('span', {}, h('span', { class: 'led' }), t('estado.off')), h('span', {}, h('span', { class: 'led av' }), t('estado.nuevo'))),
-      h('p', { class: 'm' }, t('mapa.ayuda'), ' ', h('a', { href: '#ajustes' }, t('nav.ajustes'))),
+        h('span', {}, h('span', { class: 'led on' }), t('estado.on')), h('span', {}, h('span', { class: 'led av' }), t('estado.nuevo')),
+        visibles.some((e) => !e.online) ? h('span', {}, h('span', { class: 'led' }), t('mapa.paso')) : null),
+      h('p', { class: 'm' }, ocultos ? [t('mapa.ocultos', { n: ocultos }), ' ', h('a', { href: '#equipos' }, t('nav.equipos')), '. '] : null,
+        t('mapa.ayuda'), ' ', h('a', { href: '#ajustes' }, t('nav.ajustes'))),
       h('div', { class: 'mapa' }, h('div', { class: 'lienzo', style: { width: ancho + 'px', height: alto + 'px' } }, svg, puestos.map(caja)))),
     sueltos.length ? h('section', { class: 'card' }, h('h2', {}, t('mapa.sueltos')),
       h('div', { class: 'barra' }, sueltos.map((x) => h('button', { class: 'pill', onclick: () => abrirEquipo(x.e.mac) }, nombre(x.e) + ' · ' + x.e.ip)))) : null
@@ -309,7 +350,7 @@ function ficha(e) {
   if (st.editando) return formulario(e);
   const ro = e.r_ts ? [etPunto(e.r_punto), e.r_rssi != null ? e.r_rssi + ' dBm' : '', e.r_tx ? t('velocidad', { tx: Math.round(e.r_tx / 1000), rx: Math.round((e.r_rx || 0) / 1000) }) : '', e.r_modo, hace(e.r_ts)].filter(Boolean).join(' · ') : null;
   return h('aside', { class: 'card lado' }, h('h2', { style: { fontSize: '20px' } }, nombre(e)),
-    f(t('f.estado'), h('span', { class: 'est' }, led(e), estadoTxt(e))), f('IP', e.ip, 'mono'), f('MAC', e.mac + (e.privada ? ' ' + t('privada') : ''), 'mono'),
+    f(t('f.estado'), h('span', { class: 'est' }, led(e), estadoTxt(e))), f('IP', e.ip, 'mono'), f('MAC', e.mac + (e.privada ? ' ' + t('privada') : ''), 'mac'),
     f(t('f.fabricante'), e.fabricante), f(t('f.host'), e.host), f(t('f.tipo'), etTipo(e.tipo)), f(t('f.cuelga'), nombreDe(e.padre) || t('sin_definir')),
     f(t('f.conexion'), (e.medio === 'wifi' && /^wifi/.test(e.boca || '') ? etBoca(e.boca) : t('medio.' + (e.medio || 'nada')) + (e.boca ? ' · ' + etBoca(e.boca) : '')) + (e.auto && e.r_ts ? ' ' + t('segun_router') : '')),
     ro ? f(t('f.router'), ro) : null,
@@ -324,6 +365,7 @@ function formulario(e) {
     h('form', { onsubmit: async (ev) => {
       ev.preventDefault();
       const d = Object.fromEntries(new FormData(ev.target)); d.mac = e.mac;
+      if (d.boca === etBoca(e.boca)) d.boca = e.boca;  // sin tocar: se guarda el codigo (wifi5), no su texto traducido
       const r = await api('equipo', d);
       if (r.error) { err.textContent = errorTxt(r.error); return; }
       st.editando = false; st.msg = t('guardado'); await cargar(); repintar();
@@ -337,13 +379,87 @@ function formulario(e) {
       h('button', { class: 'pill', type: 'button', onclick: () => { st.editando = false; repintar(); } }, t('cancelar')), err)));
 }
 
+// Iconos de trazo, del color del texto (cambian solos con el tema).
+const ICONOS = {
+  estrella: [['path', { d: 'M12 3.2l2.7 5.5 6 .9-4.4 4.2 1.1 6L12 17l-5.4 2.8 1.1-6-4.4-4.2 6-.9z' }]],
+  candado: [['rect', { x: 5, y: 11, width: 14, height: 9.5, rx: 2 }], ['path', { d: 'M8.5 11V7.8a3.5 3.5 0 0 1 7 0V11' }]],
+  abierto: [['rect', { x: 5, y: 11, width: 14, height: 9.5, rx: 2 }], ['path', { d: 'M8.5 11V7.8a3.5 3.5 0 0 1 6.8-1.2' }]],
+  quitar: [['path', { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' }]],
+  puntos: [['circle', { cx: 12, cy: 5.5, r: 1.7 }], ['circle', { cx: 12, cy: 12, r: 1.7 }], ['circle', { cx: 12, cy: 18.5, r: 1.7 }]],
+};
+function icono(n, clase, texto) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  const at = (el, o) => { Object.entries(o).forEach(([k, v]) => el.setAttribute(k, v)); return el; };
+  at(svg, { viewBox: '0 0 24 24', class: 'ico ' + n + (clase ? ' ' + clase : '') });
+  at(svg, texto ? { role: 'img', 'aria-label': texto } : { 'aria-hidden': 'true' });
+  ICONOS[n].forEach(([tag, o]) => svg.append(at(document.createElementNS(ns, tag), o)));
+  return svg;
+}
+
 function filas() {
   const q = st.q.trim().toLowerCase();
   return st.d.equipos.filter((e) => (st.tipo === 'todos' || (st.tipo === 'nuevos' ? !e.conocido : e.tipo === st.tipo)) && (!q || [nombre(e), e.host, e.ip, e.mac, e.fabricante].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => ipn(a.ip) - ipn(b.ip))
-    .map((e) => h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
-      h('span', {}, nombre(e)), h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mono s' }, e.mac),
-      h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e))));
+    .sort((a, b) => (b.fijo || 0) - (a.fijo || 0) || ipn(a.ip) - ipn(b.ip))  // favoritos primero
+    .map((e) => h('div', { class: 'fila' },
+      h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
+        h('span', { class: 'nom' }, nombre(e), e.fijo ? icono('estrella', 'lleno', t('marca.favorito')) : null, e.bloqueado ? icono('candado', '', t('marca.bloqueado')) : null),
+        h('span', { class: 's c-tipo' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s c-mac' }, e.mac),
+        h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e)), h('span')),
+      h('button', { class: 'icono kebab', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: t('menu.opciones'), 'aria-label': t('menu.titulo', { x: nombre(e) }), onclick: (ev) => abrirMenu(ev.currentTarget, e) }, icono('puntos'))));
+}
+
+// Menu de cada fila: un popover, que va por encima de todo (la tabla, con su barra de desplazamiento, lo recortaria)
+// y se cierra solo al pulsar fuera o con Esc. Mientras esta abierto, el refresco no repinta (se cerraria).
+let cierre = { mac: '', ts: 0 };
+function abrirMenu(boton, e) {
+  // Pulsar fuera lo cierra antes del click: si ese click es en sus propios tres puntos, no se vuelve a abrir.
+  if (cierre.mac === e.mac && Date.now() - cierre.ts < 400) return;
+  const opcion = (ico, txt, nota, accion, no) => h('button', { type: 'button', role: 'menuitem', class: 'opcion', disabled: no,
+    onclick: async () => { menu.hidePopover(); await accion(); } }, ico, h('span', {}, txt, nota ? h('small', {}, nota) : null));
+  const items = () => [...menu.querySelectorAll('.opcion:not(:disabled)')];
+  const menu = h('div', { class: 'menu', popover: 'auto', role: 'menu', 'aria-label': t('menu.titulo', { x: nombre(e) }),
+    ontoggle: (ev) => {
+      if (ev.newState !== 'closed') return;
+      cierre = { mac: e.mac, ts: Date.now() };
+      st.menu = false; boton.setAttribute('aria-expanded', 'false');
+      if (!document.activeElement || document.activeElement === document.body || menu.contains(document.activeElement)) boton.focus({ preventScroll: true });
+      menu.remove();
+    },
+    onkeydown: (ev) => {
+      const l = items(), i = l.indexOf(document.activeElement);
+      const a = { ArrowDown: (i + 1) % l.length, ArrowUp: (i - 1 + l.length) % l.length, Home: 0, End: l.length - 1 }[ev.key];
+      if (a !== undefined) { ev.preventDefault(); l[a].focus({ preventScroll: true }); } else if (ev.key === 'Tab') menu.hidePopover();
+    } },
+  opcion(icono('estrella', e.fijo ? 'lleno' : ''), t(e.fijo ? 'menu.favorito_quitar' : 'menu.favorito'), t('menu.favorito_nota'), () => marcar(e, 'fijo')),
+  opcion(icono(e.bloqueado ? 'abierto' : 'candado'), t(e.bloqueado ? 'menu.desbloquear' : 'menu.bloquear'), t(e.bloqueado ? 'menu.bloqueado_nota' : 'menu.bloquear_nota'), () => marcar(e, 'bloqueado')),
+  h('hr', { role: 'separator' }),
+  opcion(icono('quitar'), t('menu.eliminar'), e.online ? t('menu.eliminar_conectado') : e.bloqueado ? t('menu.eliminar_bloqueado') : null, () => quitarEquipo(e), !!(e.online || e.bloqueado)));
+  document.body.append(menu);
+  st.menu = true;
+  menu.showPopover();
+  boton.setAttribute('aria-expanded', 'true');
+  const b = boton.getBoundingClientRect(), m = menu.getBoundingClientRect();
+  const arriba = b.bottom + 4 + m.height > innerHeight - 8 && b.top - 4 - m.height > 8;  // sin sitio debajo: hacia arriba
+  menu.style.top = (arriba ? b.top - 4 - m.height : b.bottom + 4) + 'px';
+  menu.style.left = Math.max(8, Math.min(b.right - m.width, innerWidth - m.width - 8)) + 'px';
+  items()[0].focus({ preventScroll: true });  // sin mover la pagina: el desplazamiento lo cerraria
+}
+// Al desplazar la pagina, el menu se quedaria flotando lejos de su fila: se cierra.
+['scroll', 'resize'].forEach((ev) => window.addEventListener(ev, () => document.querySelectorAll('.menu').forEach((m) => m.hidePopover()), true));
+
+async function marcar(e, marca) {
+  const r = await api('equipo', { mac: e.mac, [marca]: !e[marca] });
+  if (r.error) { alert(errorTxt(r.error)); return; }
+  await cargar(); repintar();
+}
+
+// Solo lo desconectado y sin candado: lo conectado volveria a salir en el siguiente escaneo.
+async function quitarEquipo(e) {
+  if (!confirm(t('quitar_confirmar', { x: nombre(e) }))) return;
+  const r = await api('equipo', { mac: e.mac, borrar: true });
+  if (r.error) { alert(errorTxt(r.error)); return; }
+  if (st.sel === e.mac) st.sel = null;
+  await cargar(); repintar();
 }
 
 function verEquipos() {
@@ -359,7 +475,7 @@ function verEquipos() {
       filtros.map((tp) => h('button', { class: 'pill', 'aria-pressed': String(tp === st.tipo), onclick: () => { st.tipo = tp; repintar(); } }, tp === 'todos' ? t('todos') : tp === 'nuevos' ? t('por_identificar', { n: nuevos }) : etTipo(tp)))),
     h('div', { class: 'cols' },
       h('section', { class: 'card ancha' }, h('h2', {}, t('nav.equipos')), h('div', { class: 'tabla' },
-        h('div', { class: 'g cab' }, ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', {}, t(x)))), cuerpo)),
+        h('div', { class: 'g cab' }, ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', { class: { 'f.tipo': 'c-tipo', MAC: 'c-mac' }[x] }, t(x))), h('span')), cuerpo)),
       e ? ficha(e) : null)
   ];
 }
@@ -386,7 +502,7 @@ function verHistorial() {
   const hayPuntos = (H.puntos || []).length > 0;
   return [barra,
     h('section', { class: 'card' }, h('h2', {}, t('hist.titulo')),
-      h('div', { class: 'ley' }, hayPuntos ? [ley('#3987e5', t('punto.wifi5')), ley('#d95926', t('punto.wifi24')), ley('#8fa1a8', t('hist.cable_router')), ley('#199e70', t('hist.por_otro'))] : null, ley('#3a4b53', t(hayPuntos ? 'hist.sin_router' : 'hist.conectado'))),
+      h('div', { class: 'ley' }, hayPuntos ? [ley('var(--cat6)', t('punto.wifi5')), ley('var(--wifi24)', t('punto.wifi24')), ley('var(--gris)', t('hist.cable_router')), ley('var(--otro)', t('hist.por_otro'))] : null, ley('var(--linea2)', t(hayPuntos ? 'hist.sin_router' : 'hist.conectado'))),
       macs.length ? h('div', { class: 'tabla' }, macs.map((e) => h('div', { class: 'gr' },
         h('button', { class: 'who', 'aria-pressed': String(e.mac === st.quien), title: nombre(e) + ' · ' + e.mac, onclick: () => { st.quien = st.quien === e.mac ? null : e.mac; repintar(); } }, nombre(e)),
         h('div', { class: 'trk' }, H.sesiones.filter((s) => s.mac === e.mac).map((s) => h('div', { class: 'bar base', title: nombre(e) + ' · ' + s.ip + ' · ' + cuando(s.inicio) + ' – ' + (s.abierta ? t('ahora') : cuando(s.fin)), style: { left: pct(s.inicio) + '%', width: Math.max(0, pct(s.fin) - pct(s.inicio)) + '%' } })),
@@ -396,11 +512,18 @@ function verHistorial() {
     h('section', { class: 'card' }, h('h2', {}, t('registro') + (st.quien && porMac(st.quien) ? ': ' + nombre(porMac(st.quien)) : '')),
       st.quien ? h('button', { class: 'pill', onclick: () => { st.quien = null; repintar(); } }, t('ver_todos')) : null,
       ev.length ? h('div', { class: 'tabla' }, h('div', { class: 'lg cab' }, ['hora', 'f.equipo', 'IP', 'MAC', 'que_paso'].map((x) => h('span', {}, t(x)))),
-        ev.map((v) => { const txt = textoEvento(v); return h('div', { class: 'lg' }, h('span', { class: 'mono s' }, hora(v.ts)), h('span', {}, porMac(v.mac) ? nombre(porMac(v.mac)) : '—'), h('span', { class: 'mono' }, v.ip), h('span', { class: 'mono s' }, v.mac), h('span', {}, t('ev.' + v.clase) + (txt ? ' · ' + txt : ''))); }))
+        ev.map((v) => { const txt = textoEvento(v); return h('div', { class: 'lg' }, h('span', { class: 'mono s' }, hora(v.ts)), h('span', {}, porMac(v.mac) ? nombre(porMac(v.mac)) : '—'), h('span', { class: 'mono' }, v.ip), h('span', { class: 'mac s' }, v.mac), h('span', {}, t('ev.' + v.clase) + (txt ? ' · ' + txt : ''))); }))
         : h('p', { class: 's' }, t('sin_cambios')))];
 }
 
 // ---------------------------------------------------------------- ajustes
+// Se repinta sola cada 15 s aunque el resto de Ajustes no (se perderia lo escrito en los formularios).
+function estadoRouter() {
+  const ro = st.d.router;
+  const txt = ro.estado === 'ok' ? t('aj.router_ok', { n: ro.msg, cuando: hace(ro.ts) }) : t('aj.router_' + ro.estado, { msg: ro.msg });
+  return [h('span', { class: 'led ' + (ro.estado === 'ok' ? 'on' : ro.estado === 'sin_configurar' ? '' : 'av'), 'aria-hidden': 'true' }), txt];
+}
+
 function verAjustes() {
   const A = st.aj;
   if (!A) { cargarAjustes(); return [h('section', { class: 'card' }, h('p', { class: 's' }, t('cargando')))]; }
@@ -418,7 +541,9 @@ function verAjustes() {
   const g = msg(), fg = h('form', { onsubmit: (ev) => { ev.preventDefault(); enviar('ajustes', datosDe(fg), g); } },
     h('label', {}, t('aj.nombre'), h('input', { name: 'nombre', maxlength: 40, value: A.nombre })),
     h('label', {}, t('aj.idioma_def'), sel('idioma', [['es', 'Español'], ['en', 'English']], A.idioma || LANG)),
-    h('div', { class: 'pie' }, h('button', { class: 'pill pri' }, t('guardar')), g));
+    h('div', { class: 'pie' }, h('button', { class: 'pill pri' }, t('guardar')), g),
+    A.escaneo.red ? h('p', { class: 's est' }, h('span', { class: 'led av', 'aria-hidden': 'true' }), t('aj.red_recortada', { red: A.escaneo.red, rango: A.escaneo.rango }))
+      : A.escaneo.rango ? h('p', { class: 'm' }, t('aj.red', { rango: A.escaneo.rango })) : null);
   // Contraseña del panel
   const c = msg(), fc = h('form', { onsubmit: async (ev) => {
     ev.preventDefault();
@@ -432,8 +557,7 @@ function verAjustes() {
   h('label', {}, t('aj.clave_nueva2'), h('input', { name: 'nueva2', type: 'password', minlength: 8, required: true, autocomplete: 'new-password' })),
   h('div', { class: 'pie' }, h('button', { class: 'pill pri' }, t('aj.cambiar_clave')), c));
   // Router
-  const r = msg(), ro = st.d.router;
-  const estadoRouter = ro.estado === 'ok' ? t('aj.router_ok', { n: ro.msg, cuando: hace(ro.ts) }) : t('aj.router_' + ro.estado, { msg: ro.msg });
+  const r = msg();
   const fr = h('form', { onsubmit: async (ev) => {
     ev.preventDefault();
     const d = datosDe(fr);
@@ -444,7 +568,7 @@ function verAjustes() {
   h('label', {}, t('aj.modelo'), sel('tipo', [['', t('aj.ninguno')]].concat(Object.entries(A.modelos)), A.router.tipo)),
   h('label', {}, t('aj.usuario'), h('input', { name: 'usuario', maxlength: 60, value: A.router.usuario, autocomplete: 'off' })),
   h('label', {}, t('aj.clave_router'), h('input', { name: 'clave', type: 'password', autocomplete: 'off', placeholder: A.router.tipo ? t('aj.clave_otra_vez') : '' })),
-  h('p', { class: 's est' }, h('span', { class: 'led ' + (ro.estado === 'ok' ? 'on' : ro.estado === 'sin_configurar' ? '' : 'av'), 'aria-hidden': 'true' }), estadoRouter),
+  h('p', { class: 's est', id: 'estado-router' }, estadoRouter()),
   h('div', { class: 'pie' }, h('button', { class: 'pill pri' }, t('aj.probar_guardar')), r));
   // Que hay en cada boca del router
   const destinos = [['', t('aj.directo')]].concat(opcionesPadre('').filter(([id]) => id && id !== 'internet' && id !== st.d.router_mac));
@@ -479,13 +603,19 @@ function verAjustes() {
 const VISTAS = { resumen: verResumen, mapa: verMapa, equipos: verEquipos, historial: verHistorial, ajustes: verAjustes };
 const vista = () => (VISTAS[location.hash.slice(1)] ? location.hash.slice(1) : 'resumen');
 
+function pintarEscaneo() {
+  const s = st.d.ahora - st.d.ultimo;
+  if ($('escaneo')) $('escaneo').textContent = !st.d.ultimo ? t('esperando_escaneo') : t('ultimo_escaneo', { cuando: s < 90 ? t('hace_s', { n: Math.max(0, s) }) : t('hace_min', { n: Math.round(s / 60) }) });
+}
+
 function repintar() {
   if (!st.d) return;
   pintarCabecera();
   const s = st.d.ahora - st.d.ultimo, viejo = !st.d.ultimo || s > 240;
-  $('escaneo').textContent = !st.d.ultimo ? t('esperando_escaneo') : t('ultimo_escaneo', { cuando: s < 90 ? t('hace_s', { n: Math.max(0, s) }) : t('hace_min', { n: Math.round(s / 60) }) });
+  pintarEscaneo();
   const ro = st.d.router;
-  const rav = ro.estado === 'clave' ? t('aviso.router_clave') : ro.estado === 'error' ? t('aviso.router_error', { msg: ro.msg }) : '';
+  const rav = ro.estado === 'clave' ? t('aviso.router_clave') : ro.estado === 'error' ? t('aviso.router_error', { msg: ro.msg })
+    : ro.estado === 'router_cambiado' ? t('aviso.router_cambiado') : '';
   const av = st.d.error || (viejo && st.d.ultimo ? t('aviso.sin_escaneos') : '') || rav;
   $('vista').replaceChildren(...[av ? h('div', { class: 'aviso' }, t('aviso.atrasados', { motivo: av }), ' ', rav ? h('a', { href: '#ajustes' }, t('nav.ajustes')) : null) : null, ...VISTAS[vista()]()].filter(Boolean));
 }
@@ -510,7 +640,10 @@ async function cargar() {
   st.d = d;
   // No repintar mientras se escribe ni en ajustes: se perderia lo escrito.
   const act = document.activeElement;
-  if (!st.editando && !st.sobre && vista() !== 'ajustes' && !(act && act.matches('input,select'))) repintar();
+  if (!st.editando && !st.sobre && !st.menu && vista() !== 'ajustes' && !(act && act.matches('input,select'))) { repintar(); return; }
+  // Sin repintar todo, al menos lo que cambia solo: la hora del ultimo escaneo y el estado del router.
+  pintarEscaneo();
+  if ($('estado-router')) $('estado-router').replaceChildren(...estadoRouter());
 }
 
 let reloj = null;

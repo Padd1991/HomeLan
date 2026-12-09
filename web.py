@@ -1,6 +1,8 @@
 """Servidor web del panel: pagina, API, contraseña de acceso y ajustes."""
+import collections
 import hashlib
 import hmac
+import html
 import ipaddress
 import json
 import os
@@ -27,13 +29,22 @@ COOKIE = "panel_sesion"
 MIN_CLAVE = 8
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 _fallos, _fallos_lock = {}, threading.Lock()
+# Fallos de todos juntos: con 30 en 15 minutos nadie mas lo intenta hasta que pasen (unos 2900 intentos al dia como
+# mucho, frente a decenas por segundo). A cambio, quien falle a proposito puede bloquear la entrada un rato;
+# las sesiones ya abiertas siguen funcionando.
+MAX_FALLOS_GLOBAL, VENTANA_GLOBAL = 30, 900
+_fallos_global = collections.deque()
+MAX_CONEXIONES = 64  # a la vez; un navegador usa unas 6
+# Cada scrypt usa 16 MB: sin limite, unas pocas peticiones a la vez agotarian la memoria del servicio (200 MB).
+_scrypt = threading.BoundedSemaphore(2)
 
 
 # ---------------------------------------------------------------- contraseña y sesiones
 
 def hash_clave(clave, sal=None):
     sal = sal or secrets.token_bytes(16)
-    h = hashlib.scrypt(clave.encode(), salt=sal, n=2 ** 14, r=8, p=1, dklen=32)
+    with _scrypt:
+        h = hashlib.scrypt(clave.encode(), salt=sal, n=2 ** 14, r=8, p=1, dklen=32)
     return f"scrypt${sal.hex()}${h.hex()}"
 
 
@@ -47,16 +58,54 @@ def clave_correcta(clave, guardado):
 
 def bloqueado(ip):
     with _fallos_lock:
+        ahora = time.time()
+        while _fallos_global and _fallos_global[0] <= ahora - VENTANA_GLOBAL:
+            _fallos_global.popleft()
+        if len(_fallos_global) >= MAX_FALLOS_GLOBAL:
+            return True
         n, hasta = _fallos.get(ip, (0, 0))
-        return hasta > time.time()
+        return hasta > ahora
 
 
 def anotar_fallo(ip):
-    """Tras 5 fallos seguidos se espera 1 minuto, y el doble con cada fallo mas (hasta 15 min)."""
+    """Tras 5 fallos seguidos se espera 1 minuto, y el doble con cada fallo mas (hasta 15 min).
+
+    Ademas, un tope para todos: en la red de casa cualquiera puede cambiarse de IP, y solo hay una contraseña.
+    """
     with _fallos_lock:
+        _fallos_global.append(time.time())
+        if len(_fallos) > 1000:  # que no crezca sin fin: se olvidan las IP ya sin bloqueo
+            ahora = time.time()
+            for k in [k for k, (_, hasta) in _fallos.items() if hasta <= ahora]:
+                del _fallos[k]
         n, _ = _fallos.get(ip, (0, 0))
         n += 1
         _fallos[ip] = (n, time.time() + min(900, 60 * 2 ** (n - 5)) if n >= 5 else 0)
+
+
+ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sin 0/O ni 1/I: se copia a mano desde la consola
+_codigo = {"v": ""}
+
+
+def preparar_codigo():
+    """Mientras no haya contraseña, ponerla pide un codigo que solo sale en el registro del servicio.
+
+    Asi nadie mas de la red puede adelantarse y quedarse con el panel: hace falta acceso al equipo.
+    """
+    with closing(N.abrir()) as c:
+        if N.meta(c, "clave"):
+            return ""
+    if not _codigo["v"]:
+        _codigo["v"] = "".join(secrets.choice(ALFABETO) for _ in range(8))
+    v = _codigo["v"]
+    N.log.info("codigo para la primera vez / setup code: %s-%s", v[:4], v[4:])
+    return v
+
+
+def codigo_correcto(dado):
+    v = _codigo["v"]
+    dado = re.sub(r"[\s-]", "", str(dado or "")).upper()
+    return bool(v) and hmac.compare_digest(dado.encode(), v.encode())
 
 
 def crear_sesion(c):
@@ -76,6 +125,46 @@ def nombres_propios():
 
 
 HOSTS = nombres_propios()
+
+
+# Cabeceras que pone un proxy o un tunel (nginx, Caddy, Cloudflare Tunnel, Tailscale Funnel...). Detras de uno,
+# la conexion llega desde 127.0.0.1 o una IP privada aunque venga de internet: la regla de "solo red local" no valdria.
+CABECERAS_PROXY = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP")
+# Nombres que da una red de casa. Solo para estos se sugiere PANEL_HOSTS: un dominio publico es un tunel o un engaño.
+SUFIJOS_LOCALES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+
+
+def nombre_local(host, tailscale=False):
+    """¿Parece un nombre de la red de casa? (sin punto, .lan, .home...; .ts.net solo si se llega por Tailscale)"""
+    host = host.rstrip(".")
+    return bool(host) and ("." not in host or host.endswith(SUFIJOS_LOCALES) or (tailscale and host.endswith(".ts.net")))
+
+
+def pagina_prohibida(host, motivo, tailscale=False):
+    """Pagina 403 en los dos idiomas: por que no se abre y, si tiene arreglo seguro, como arreglarlo.
+
+    motivo: 'nombre' (Host no reconocido), 'red' (fuera de la red de casa) o 'proxy' (llega por un proxy o tunel).
+    """
+    h = html.escape(host[:100] or "?")
+    fuera_es = "Está pensado para usarse solo dentro de casa: no lo publiques en internet con un túnel o un proxy."
+    fuera_en = "It is meant to be used only at home: do not publish it on the internet through a tunnel or a proxy."
+    if motivo == "proxy":
+        es = f"Este panel no se abre a través de un proxy o un túnel. Ábrelo directamente, por su IP. {fuera_es}"
+        en = f"This panel does not open through a proxy or a tunnel. Open it directly, by its IP address. {fuera_en}"
+    elif motivo == "nombre" and nombre_local(host, tailscale):  # el router le ha dado un nombre propio (panel-red.lan...)
+        es = (f"Este panel no se abre con el nombre <b>{h}</b>. Ábrelo por su IP, o añade ese nombre a la variable "
+              f"<code>PANEL_HOSTS</code> (por ejemplo <code>PANEL_HOSTS={h}</code>) y reinicia el panel. Está en el README.")
+        en = (f"This panel does not open as <b>{h}</b>. Open it by its IP address, or add that name to the "
+              f"<code>PANEL_HOSTS</code> variable (for example <code>PANEL_HOSTS={h}</code>) and restart the panel. See the README.")
+    elif motivo == "nombre":
+        es = f"Este panel no se abre con el nombre <b>{h}</b>. Ábrelo por su IP o por un nombre de tu red local. {fuera_es}"
+        en = f"This panel does not open as <b>{h}</b>. Open it by its IP address or by a name on your local network. {fuera_en}"
+    else:
+        es = "Este panel solo se abre desde la red de casa (o Tailscale)."
+        en = "This panel only opens from the home network (or Tailscale)."
+    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>HomeLan</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em">'
+            f'<h1 style="font-size:1.4em">HomeLan</h1><p lang="es">{es}</p><p lang="en">{en}</p></body>').encode()
 
 
 def texto(d, k, maximo=60):
@@ -119,7 +208,8 @@ def ajustes():
         return {"idioma": N.meta(c, "idioma") or "", "nombre": N.meta(c, "nombre") or "",
                 "modelos": R.MODELOS, "router_ip": N.meta(c, "router_ip") or "",
                 "router": {"tipo": cred["tipo"] if cred else "", "usuario": cred["usuario"] if cred else ""},
-                "bocas": N.meta_json(c, "bocas", {}), "bocas_vistas": vistas}
+                "bocas": N.meta_json(c, "bocas", {}), "bocas_vistas": vistas,
+                "escaneo": {"rango": red.ESTADO_ESCANER["rango"], "red": red.ESTADO_ESCANER["red"]}}
 
 
 # ---------------------------------------------------------------- cambios desde la web
@@ -127,8 +217,17 @@ def ajustes():
 def guardar_equipo(d):
     mac = str(d.get("mac", "")).lower()
     with closing(N.abrir()) as c, c:
-        if not N.MAC_RE.match(mac) or not c.execute("SELECT 1 FROM equipos WHERE mac=?", (mac,)).fetchone():
+        e = c.execute("SELECT padre, medio, boca, auto, online, bloqueado FROM equipos WHERE mac=?", (mac,)).fetchone() if N.MAC_RE.match(mac) else None
+        if e is None:
             return "no_existe"
+        if d.get("borrar"):
+            return borrar_equipo(c, mac, e)
+        for marca in ("fijo", "bloqueado"):  # la estrella o el candado: solo eso, sin tocar lo demas
+            if marca in d:
+                if not isinstance(d[marca], bool):
+                    return "no_valido"
+                c.execute(f"UPDATE equipos SET {marca}=? WHERE mac=?", (int(d[marca]), mac))
+                return ""
         tipo, padre, medio = (str(d.get(k, "")) for k in ("tipo", "padre", "medio"))
         if tipo not in N.TIPOS or medio not in N.MEDIOS:
             return "no_valido"
@@ -137,8 +236,26 @@ def guardar_equipo(d):
             return "padre_no_existe"
         if N.crea_bucle(padres, mac, padre):
             return "bucle"
-        c.execute("UPDATE equipos SET nombre=?, tipo=?, padre=?, medio=?, boca=?, conocido=1, auto=0 WHERE mac=?",
-                  (texto(d, "nombre", 40), tipo, padre, medio, texto(d, "boca", 40), mac))
+        boca = texto(d, "boca", 40)
+        # Solo deja de colocarse solo si se cambia a mano donde esta; ponerle nombre o tipo no cuenta.
+        auto = e["auto"] if (padre, medio, boca) == tuple(e[k] or "" for k in ("padre", "medio", "boca")) else 0
+        c.execute("UPDATE equipos SET nombre=?, tipo=?, padre=?, medio=?, boca=?, conocido=1, auto=? WHERE mac=?",
+                  (texto(d, "nombre", 40), tipo, padre, medio, boca, auto, mac))
+    return ""
+
+
+def borrar_equipo(c, mac, e):
+    """Solo lo desconectado (lo conectado volveria a salir en el siguiente escaneo), sin candado y si nada cuelga de el."""
+    if e["bloqueado"]:
+        return "bloqueado"
+    if e["online"]:
+        return "conectado"
+    if c.execute("SELECT 1 FROM equipos WHERE padre=? UNION SELECT 1 FROM nodos WHERE padre=?", (mac, mac)).fetchone():
+        return "tiene_hijos"
+    bocas = N.meta_json(c, "bocas", {})
+    if mac in bocas.values():
+        N.meta_json(c, "bocas", valor={k: v for k, v in bocas.items() if v != mac})
+    red.borrar(c, mac)
     return ""
 
 
@@ -176,7 +293,7 @@ def guardar_bocas(d):
         padres = N.padres_validos(c)
         bocas = {}
         for k, v in d.items():
-            if not re.fullmatch(r"LAN\d|wifi", str(k)):
+            if not re.fullmatch(r"LAN\d|wifi", str(k)) or not isinstance(v, str):
                 return "no_valido"
             if v:
                 if v not in padres or v == "internet":
@@ -210,6 +327,7 @@ class Web(BaseHTTPRequestHandler):
         pass
 
     def responder(self, cod, cuerpo, tipo="application/json", cabeceras=()):
+        self._respondido = True
         if not isinstance(cuerpo, bytes):
             cuerpo = json.dumps(cuerpo, ensure_ascii=False).encode()
         self.send_response(cod)
@@ -218,7 +336,8 @@ class Web(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
+                         " object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
         for k, v in cabeceras:
             self.send_header(k, v)
         self.end_headers()
@@ -237,9 +356,16 @@ class Web(BaseHTTPRequestHandler):
         except ValueError:
             host_ok = host in HOSTS
         cli = ipaddress.ip_address(self.ip())
-        if host_ok and (cli.is_private or cli.is_loopback or cli in TAILSCALE):
+        red_ok = cli.is_private or cli.is_loopback or cli in TAILSCALE
+        proxy = any(self.headers.get(k) is not None for k in CABECERAS_PROXY)  # falla cerrado: con proxy no se sabe quien es
+        if host_ok and red_ok and not proxy:
             return True
-        self.responder(403, {"error": "no_permitido"})
+        if self.command == "GET" and not urlparse(self.path).path.startswith("/api/"):
+            # Quien abre la pagina en el navegador ve que pasa, no un JSON pelado.
+            motivo = "proxy" if proxy else "red" if not red_ok else "nombre"
+            self.responder(403, pagina_prohibida(host, motivo, cli in TAILSCALE), "text/html")
+        else:
+            self.responder(403, {"error": "no_permitido"})
         return False
 
     def token(self):
@@ -261,6 +387,24 @@ class Web(BaseHTTPRequestHandler):
         return ("Set-Cookie", f"{COOKIE}={'' if borrar else token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={0 if borrar else SESION_S}")
 
     def do_GET(self):
+        self._atender(self._get)
+
+    def do_POST(self):
+        self._atender(self._post)
+
+    def _atender(self, f):
+        """Un error inesperado responde 500 en vez de cortar la conexion sin decir nada."""
+        self._respondido = False
+        try:
+            f()
+        except ConnectionError:
+            pass  # el navegador se fue a mitad
+        except Exception:
+            N.log.exception("web: %s %s", self.command, urlparse(self.path).path)
+            if not self._respondido:
+                self.responder(500, {"error": "interno"})
+
+    def _get(self):
         if not self.permitido():
             return
         u = urlparse(self.path)
@@ -290,7 +434,7 @@ class Web(BaseHTTPRequestHandler):
         except (KeyError, ValueError, OverflowError):
             self.responder(400, {"error": "no_valido"})
 
-    def do_POST(self):
+    def _post(self):
         if not self.permitido():
             return
         origen = urlparse(self.headers.get("Origin", "")).netloc.lower()
@@ -344,9 +488,13 @@ class Web(BaseHTTPRequestHandler):
                 # Solo la primera vez: despues hace falta la contraseña actual para cambiarla.
                 if guardada:
                     return self.responder(403, {"error": "ya_configurado"})
+                if not codigo_correcto(d.get("codigo")):
+                    anotar_fallo(ip)
+                    return self.responder(403, {"error": "codigo_malo"})
                 if len(clave) < MIN_CLAVE:
                     return self.responder(400, {"error": "clave_corta"})
                 N.meta(c, "clave", hash_clave(clave))
+                _codigo["v"] = ""
                 if d.get("idioma") in IDIOMAS:
                     N.meta(c, "idioma", d["idioma"])
                 N.meta(c, "nombre", texto(d, "nombre", 40))
@@ -375,5 +523,30 @@ class Web(BaseHTTPRequestHandler):
         self.responder(200, {"error": ""})
 
 
+class Servidor(ThreadingHTTPServer):
+    """Un hilo por conexion, pero con tope: si no, miles de conexiones lentas dejarian el panel sin memoria."""
+
+    def __init__(self, direccion, manejador, maximo=MAX_CONEXIONES):
+        super().__init__(direccion, manejador)
+        self._cupo = threading.BoundedSemaphore(maximo)
+
+    def process_request(self, request, client_address):
+        if not self._cupo.acquire(blocking=False):
+            self.shutdown_request(request)  # lleno: se cierra enseguida, sin hilo
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._cupo.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._cupo.release()
+
+
 def servir(puerto):
-    ThreadingHTTPServer(("0.0.0.0", puerto), Web).serve_forever()
+    preparar_codigo()
+    Servidor(("0.0.0.0", puerto), Web).serve_forever()
