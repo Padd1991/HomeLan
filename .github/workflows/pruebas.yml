@@ -23,7 +23,7 @@ jobs:
     env:
       LC_ALL: C.UTF-8
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: python3 -I prueba.py
       - run: python3 -I prueba_router.py
       - run: python3 -I prueba_web.py
@@ -32,7 +32,7 @@ jobs:
     name: Scripts de shell
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: shellcheck -S warning instalar.sh proxmox-lxc.sh empaquetar.sh
       - name: instalar.sh en Ubuntu
         run: |
@@ -57,7 +57,7 @@ jobs:
     name: Docker (amd64, arm64, armv7)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Arranca y responde
         run: |
           docker build -t panel-red:ci .
@@ -77,7 +77,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Crea la versión con el paquete
         env:
           GH_TOKEN: ${{ github.token }}
