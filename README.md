@@ -115,6 +115,16 @@ Después, `sudo systemctl restart panel-red`.
 | `PANEL_IFACE` | Interfaz de red que se escanea, si no es la de la ruta por defecto. |
 | `PANEL_DATOS` | Carpeta de datos. |
 
+## Problemas frecuentes
+
+**No aparecen dispositivos, o faltan muchos.** El panel los busca por ARP, que no atraviesa routers: el equipo donde corre tiene que estar en la misma red que ellos, no detrás de otro router, en una VLAN aparte ni en la red de invitados. En Proxmox, el contenedor tiene que ir en el puente de la red de casa (`vmbr0`, o el que indiques con `--puente`); con Docker, hace falta `network_mode: host`. Si el equipo tiene más de una conexión (cable y WiFi, o una VPN), escanea la de la ruta por defecto; para elegir otra, usa `PANEL_IFACE`. Los móviles en reposo a veces dejan de contestar un rato: es normal que entren y salgan.
+
+**La gráfica de bajada no sale.** Si el Resumen dice *«Tu router no ofrece el contador de internet (UPnP)»*, activa **UPnP** en la configuración del router (a veces se llama *UPnP IGD*). El panel solo lee el contador, pero ten en cuenta que con UPnP activo los equipos de tu red pueden abrir puertos del router por su cuenta; si no quieres eso, déjalo apagado: todo lo demás funciona igual. Si dice que el contador *no avanza* o se ha quedado *en su tope*, el router da un dato que no sirve para medir; si dura, prueba a reiniciar el router.
+
+**Sale «Los datos pueden estar atrasados».** El escaneo o la lectura del router han fallado, y el aviso dice el motivo. Para ver más, mira el registro: `journalctl -u panel-red -n 50` (o `docker logs panel-red`). Lo habitual es que falte `arp-scan` (lo instala `instalar.sh`; con Docker va en la imagen) o que el equipo no tenga red.
+
+**La web no se abre: sale una página que dice por qué.** Léela: da el motivo. Si el router le da un nombre propio (`panel-red.lan`, `panel-red.home`...), añádelo en `PANEL_HOSTS`. Si entras a través de un proxy o un túnel, no se abrirá: ver [Seguridad y datos](#seguridad-y-datos).
+
 ## Seguridad y datos
 
 - La web solo responde desde la red local (o Tailscale), con contraseña, y no se debe abrir a internet. Por eso rechaza lo que llegue a través de un proxy o un túnel (nginx, Cloudflare Tunnel, Tailscale Funnel...): detrás de uno no puede saber si quien entra está en casa.
@@ -246,6 +256,16 @@ Then `sudo systemctl restart panel-red`.
 | `PANEL_DNS` | `0` to skip reverse DNS name lookups (mDNS only, which stays at home). |
 | `PANEL_IFACE` | Network interface to scan, if not the one with the default route. |
 | `PANEL_DATOS` | Data folder. |
+
+## Troubleshooting
+
+**No devices show up, or many are missing.** The panel finds them with ARP, which does not cross routers: the machine it runs on must be on the same network as them, not behind another router, on a separate VLAN or on the guest network. On Proxmox, the container must use your home network's bridge (`vmbr0`, or the one you set with `--puente`); with Docker, `network_mode: host` is required. If the machine has more than one connection (cable and WiFi, or a VPN), it scans the one with the default route; to pick another, use `PANEL_IFACE`. Sleeping phones sometimes stop answering for a while: it is normal for them to come and go.
+
+**The download chart does not show.** If the Summary says *"Your router does not offer the internet counter (UPnP)"*, turn on **UPnP** in the router's settings (sometimes called *UPnP IGD*). The panel only reads the counter, but keep in mind that with UPnP on, devices on your network can open router ports by themselves; if you don't want that, leave it off: everything else works the same. If it says the counter *is not moving* or *is stuck at its maximum*, the router gives a value that cannot be used to measure; if it lasts, try restarting the router.
+
+**It says "The data may be out of date".** The scan or the router reading failed, and the warning gives the reason. For more, check the log: `journalctl -u panel-red -n 50` (or `docker logs panel-red`). The usual causes are a missing `arp-scan` (`instalar.sh` installs it; the Docker image includes it) or the machine having no network.
+
+**The panel does not open: a page says why.** Read it: it gives the reason. If the router gives it its own name (`panel-red.lan`, `panel-red.home`...), add it to `PANEL_HOSTS`. If you go through a proxy or a tunnel, it will not open: see [Security and data](#security-and-data).
 
 ## Security and data
 
