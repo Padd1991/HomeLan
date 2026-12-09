@@ -2,7 +2,7 @@
 
 Lo que cambia en cada versión publicada en [Releases](../../releases). **[English below](#changes-english)**
 
-## Sin publicar
+## v1.0 (9 de diciembre de 2026)
 
 Cambios sobre la primera versión pública (27 de noviembre de 2026). Para actualizar, ejecuta otra vez `instalar.sh` con la versión nueva, o `docker compose up -d --build`: conserva los datos.
 
@@ -36,7 +36,7 @@ Cambios sobre la primera versión pública (27 de noviembre de 2026). Para actua
 
 # Changes (English)
 
-## Unreleased
+## v1.0 (9 December 2026)
 
 Changes since the first public version (27 November 2026). To update, run `instalar.sh` again from the new version, or `docker compose up -d --build`: your data is kept.
 
