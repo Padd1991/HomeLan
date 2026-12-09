@@ -11,6 +11,19 @@ Un panel web para ver tu red de casa: qué dispositivos hay, desde cuándo, de q
 - Con un **ZTE F6600P (Vodafone)** puede además leer la web del router para saber en qué boca o banda WiFi está cada dispositivo (opcional; pide la contraseña de esa web).
 - En español e inglés.
 
+![Resumen del panel: una boca por dispositivo con su LED de estado y la gráfica de bajada de internet](capturas/resumen.png)
+
+<details>
+<summary>Más capturas: mapa y dispositivos</summary>
+
+![Mapa de la red: de qué cuelga cada dispositivo, por cable o WiFi](capturas/mapa.png)
+
+![Lista de dispositivos con el detalle de uno sin identificar, en tema claro](capturas/equipos.png)
+
+</details>
+
+Las capturas usan datos inventados. Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).
+
 ## Instalación
 
 Necesita un equipo encendido siempre en la red de casa, con Linux: una Raspberry Pi, un mini PC, un NAS o un servidor Proxmox. Ocupa unos 30 MB de memoria.
@@ -109,6 +122,7 @@ Después, `sudo systemctl restart panel-red`.
 - La contraseña del router queda ligada a su MAC: si la puerta de enlace pasa a ser otro equipo (un router nuevo o uno falso), no se le envía y Ajustes avisa. Si has cambiado tú el router, vuelve a escribirla allí.
 - Los datos (historial, ajustes y contraseña del router) se guardan en `/var/lib/panel-red`, o en el volumen `datos` con Docker. La contraseña del panel se guarda cifrada (scrypt).
 - El historial se guarda 400 días. Los dispositivos sin identificar que llevan 30 días sin aparecer se olvidan (sobre todo móviles con MAC privada que cambia); sus avisos se conservan. En Dispositivos, el menú ⋮ de cada fila lo marca como favorito (sale el primero de la lista), lo bloquea (no se limpia nunca, aunque lleve mucho tiempo desconectado) o lo elimina a mano si está desconectado y sin bloquear.
+- Si encuentras un fallo de seguridad, avisa en privado como explica [SECURITY.md](SECURITY.md), no con un issue público.
 
 ## Pruebas y licencia
 
@@ -128,6 +142,19 @@ A web panel for your home network: which devices are there, since when, what eac
 - Works with any router: it finds devices with ARP and, if the router offers it, reads the download counter over UPnP.
 - With a **ZTE F6600P (Vodafone)** it can also read the router's web page to know which port or WiFi band each device uses (optional; needs that page's password).
 - Spanish and English.
+
+![Panel summary: one port per device with its status LED, and the internet download chart](capturas/resumen.png)
+
+<details>
+<summary>More screenshots: map and devices</summary>
+
+![Network map: what each device is connected to, by cable or WiFi](capturas/mapa.png)
+
+![Device list with the details of an unidentified one, in the light theme](capturas/equipos.png)
+
+</details>
+
+The screenshots use made-up data and the Spanish interface. What changes in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -227,6 +254,7 @@ Then `sudo systemctl restart panel-red`.
 - The router password is tied to the router's MAC: if the gateway becomes another device (a new router or a fake one), the password is not sent and Settings warns you. If you replaced the router yourself, type it there again.
 - Data (history, settings and router password) lives in `/var/lib/panel-red`, or in the `datos` volume with Docker. The panel password is stored as an scrypt hash.
 - History is kept for 400 days. Unidentified devices not seen for 30 days are forgotten (mostly phones with a changing private MAC); their alerts are kept. In Devices, the ⋮ menu on each row marks a device as a favourite (listed first), locks it (never cleaned up, even if offline for a long time) or deletes it by hand when it is offline and unlocked.
+- If you find a security issue, report it privately as [SECURITY.md](SECURITY.md) explains, not in a public issue.
 
 ## Tests and license
 

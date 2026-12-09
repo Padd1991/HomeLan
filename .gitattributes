@@ -5,3 +5,4 @@ empaquetar.sh export-ignore
 .github export-ignore
 .gitignore export-ignore
 .gitattributes export-ignore
+capturas export-ignore
