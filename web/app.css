@@ -127,7 +127,7 @@ main{display:flex;flex-direction:column;gap:18px}
 .err{color:var(--err)}
 
 /* ---------------------------------------------------------------- tablas */
-.tabla{overflow-x:auto}
+.tabla{overflow-x:auto;container-type:inline-size}
 .g{display:grid;grid-template-columns:minmax(140px,1.4fr) 110px 122px 160px minmax(120px,1fr) 130px 36px;gap:12px;align-items:center;min-width:920px;
   padding:0 12px;width:100%;text-align:left}
 .cab{min-height:36px;font-size:14px;color:var(--tenue)}
@@ -137,6 +137,14 @@ main{display:flex;flex-direction:column;gap:18px}
 .row:focus-visible{outline-offset:-2px}
 /* Los tres puntos van encima de la ultima columna (vacia) de la fila: un boton no puede ir dentro de otro. */
 .fila{position:relative;min-width:920px}
+/* Si la tabla no cabe (p. ej. con el detalle abierto en una pantalla de 1280), quita columnas en vez de esconder
+   el estado y los tres puntos tras la barra: primero el tipo (esta en los filtros), luego la MAC (esta en el detalle). */
+@container (max-width:919px){
+  .g{grid-template-columns:minmax(140px,1.4fr) 122px 160px minmax(120px,1fr) 130px 36px}
+  .g,.fila{min-width:800px}.c-tipo{display:none}}
+@container (max-width:799px){
+  .g{grid-template-columns:minmax(140px,1.4fr) 122px minmax(120px,1fr) 130px 36px}
+  .g,.fila{min-width:630px}.c-mac{display:none}}
 .icono{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:3px;
   background:transparent;color:var(--tenue);cursor:pointer}
 .icono:hover,.icono[aria-expanded=true]{border-color:var(--linea2);background:var(--chapa);color:var(--tinta)}

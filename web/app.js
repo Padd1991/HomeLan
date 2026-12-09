@@ -403,7 +403,7 @@ function filas() {
     .map((e) => h('div', { class: 'fila' },
       h('button', { class: 'g row', 'aria-pressed': String(e.mac === st.sel), onclick: () => { st.sel = e.mac; st.editando = false; st.msg = ''; repintar(); } },
         h('span', { class: 'nom' }, nombre(e), e.fijo ? icono('estrella', 'lleno', t('marca.favorito')) : null, e.bloqueado ? icono('candado', '', t('marca.bloqueado')) : null),
-        h('span', { class: 's' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s' }, e.mac),
+        h('span', { class: 's c-tipo' }, etTipo(e.tipo)), h('span', { class: 'mono' }, e.ip), h('span', { class: 'mac s c-mac' }, e.mac),
         h('span', { class: 's' }, nombreDe(e.padre) || t('sin_definir')), h('span', { class: 'est s' }, led(e), estadoTxt(e)), h('span')),
       h('button', { class: 'icono kebab', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: t('menu.opciones'), 'aria-label': t('menu.titulo', { x: nombre(e) }), onclick: (ev) => abrirMenu(ev.currentTarget, e) }, icono('puntos'))));
 }
@@ -475,7 +475,7 @@ function verEquipos() {
       filtros.map((tp) => h('button', { class: 'pill', 'aria-pressed': String(tp === st.tipo), onclick: () => { st.tipo = tp; repintar(); } }, tp === 'todos' ? t('todos') : tp === 'nuevos' ? t('por_identificar', { n: nuevos }) : etTipo(tp)))),
     h('div', { class: 'cols' },
       h('section', { class: 'card ancha' }, h('h2', {}, t('nav.equipos')), h('div', { class: 'tabla' },
-        h('div', { class: 'g cab' }, ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', {}, t(x))), h('span')), cuerpo)),
+        h('div', { class: 'g cab' }, ['f.nombre', 'f.tipo', 'IP', 'MAC', 'f.cuelga', 'f.estado'].map((x) => h('span', { class: { 'f.tipo': 'c-tipo', MAC: 'c-mac' }[x] }, t(x))), h('span')), cuerpo)),
       e ? ficha(e) : null)
   ];
 }
